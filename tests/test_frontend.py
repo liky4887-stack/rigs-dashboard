@@ -1,0 +1,55 @@
+"""Frontend conventions for the standalone rigs dashboard. Own rules, same bar as the owner's other systems."""
+import pathlib
+import re
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CSS = (ROOT / "public/css/dash.css").read_text(encoding="utf-8")
+APP = (ROOT / "public/js/app.js").read_text(encoding="utf-8")
+HTML = (ROOT / "index.html").read_text(encoding="utf-8")
+
+
+class TestCssRtl(unittest.TestCase):
+    def test_no_physical_side_properties(self):
+        # RTL-first: logical properties only, so Arabic and English both lay out correctly.
+        for bad in ["margin-left", "margin-right", "padding-left", "padding-right",
+                    "border-left", "border-right", "text-align:left", "text-align: left",
+                    "text-align:right", "text-align: right", "float:left", "float:right"]:
+            self.assertNotIn(bad, CSS, bad)
+
+    def test_no_thmanyah(self):
+        # Thmanyah is a commercial font; this build is free tools and OFL fonts only.
+        self.assertNotIn("Thmanyah", CSS)
+        self.assertNotIn("Thmanyah", HTML)
+        self.assertNotIn("Thmanyah", APP)
+
+    def test_no_external_urls(self):
+        # Fonts and assets are self-hosted; nothing hot-linked.
+        self.assertNotIn("http://", CSS)
+        self.assertNotIn("https://", CSS)
+
+
+class TestJsHygiene(unittest.TestCase):
+    def test_no_innerhtml(self):
+        self.assertNotIn("innerHTML", APP)
+        self.assertNotIn("insertAdjacentHTML", APP)
+
+    def test_tree_click_targets_come_from_model(self):
+        self.assertIn("data-node", APP)
+
+
+class TestFiles(unittest.TestCase):
+    def test_referenced_assets_exist(self):
+        for src in re.findall(r'(?:src|href)="(public/[^"]+)"', HTML):
+            self.assertTrue((ROOT / src).is_file(), src)
+        for font in re.findall(r'url\("\.\./(fonts/[^"]+)"\)', CSS):
+            self.assertTrue((ROOT / "public" / font).is_file(), font)
+
+    def test_node_suite_passes(self):
+        r = subprocess.run(["node", "--test", "tests/js/model.test.js"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+
+
+if __name__ == "__main__":
+    unittest.main()

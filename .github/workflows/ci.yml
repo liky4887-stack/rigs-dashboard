@@ -1,0 +1,48 @@
+# UNVERIFIED until the Actions run page of the same SHA shows it. Free GitHub only.
+name: ci
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  toolkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/js/model.test.js
+      - run: python -m unittest discover -s tests -t . -v
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Serve the static build and shoot every panel (Arabic and English)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          python3 -m http.server 8000 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8000/index.html && break || sleep 1; done
+          for f in public/css/dash.css public/js/i18n.js public/js/demo.js public/js/model.js public/js/app.js public/fonts/readex-pro-arabic-400-normal.woff2; do
+            echo "asset $f -> $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/$f)"
+          done
+          npm install --no-save puppeteer-core
+          BASE=http://127.0.0.1:8000 OUT="$GITHUB_WORKSPACE/screenshots" node .github/helper/screenshots.js
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: error
