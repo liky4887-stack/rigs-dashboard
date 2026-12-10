@@ -3,9 +3,10 @@
   var M = window.DashModel, I = window.DashI18n, DATA = window.DemoData;
   var lang = "ar";
   var current = "root";
-  // Branches start collapsed (his voice 2026-12-10: each unit on its own; the children
-  // appear when he presses the branch, not everything stuck together).
+  // His 2026-12-10 voice: a map diagram, touch a node and its children appear.
+  // Only the root shows at first.
   var expanded = {};
+  var SVGNS = "http://www.w3.org/2000/svg";
 
   function t(k) { return I.t(lang, k); }
   function el(tag, cls, txt) {
@@ -15,41 +16,47 @@
     return n;
   }
 
-  function renderTree() {
-    var host = document.getElementById("tree");
+  function renderDiagram() {
+    var host = document.getElementById("diagram");
     host.textContent = "";
-    function build(node, into) {
-      var li = el("li", "tnode");
-      var b = el("button", "tbtn" + (node.children ? " branch" : "") + (current === node.id ? " on" : ""));
-      b.setAttribute("data-node", node.id);
-      if (node.children) b.appendChild(el("span", "caret", expanded[node.id] ? "\u25BE" : "\u25B8"));
-      b.appendChild(el("span", "tlabel", t(node.label)));
-      var c = M.countFor(DATA, node.id);
-      b.appendChild(el("span", "tcount", String(c)));
-      if (node.children) b.addEventListener("click", function () { expanded[node.id] = !expanded[node.id]; renderTree(); });
-      else b.addEventListener("click", function () { current = node.id; render(); });
-      li.appendChild(b);
-      if (node.children && expanded[node.id]) {
-        var ul = el("ul");
-        node.children.forEach(function (ch) { build(ch, ul); });
-        li.appendChild(ul);
-      }
-      into.appendChild(li);
-    }
-    var root = el("ul");
-    M.TREE[0].children.forEach(function (n) { build(n, root); });
-    // root row itself is the "all rigs" panel
-    var top = el("ul");
-    var li = el("li", "tnode");
-    var b = el("button", "tbtn" + (current === "root" ? " on" : ""));
-    b.setAttribute("data-node", "root");
-    b.appendChild(el("span", "tlabel", t("tree.root")));
-    b.appendChild(el("span", "tcount", String(M.countFor(DATA, "root"))));
-    b.addEventListener("click", function () { current = "root"; render(); });
-    li.appendChild(b);
-    top.appendChild(li);
-    host.appendChild(top);
-    host.appendChild(root);
+    var lay = M.layout(expanded);
+    host.style.minHeight = lay.height + "px";
+    var svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("width", lay.width);
+    svg.setAttribute("height", lay.height);
+    svg.setAttribute("viewBox", "0 0 " + lay.width + " " + lay.height);
+    svg.setAttribute("class", "dg-edges");
+    lay.paths.forEach(function (p) {
+      var path = document.createElementNS(SVGNS, "path");
+      path.setAttribute("d", p.d);
+      path.setAttribute("class", "dg-edge");
+      svg.appendChild(path);
+    });
+    host.appendChild(svg);
+    lay.nodes.forEach(function (n) {
+      var b = el("button", "dg-node" + (n.branch ? " branch" : "") + (current === n.id ? " on" : ""));
+      b.setAttribute("data-node", n.id);
+      b.style.left = (n.x - M.DG.W / 2) + "px";
+      b.style.top = (n.y - M.DG.H / 2) + "px";
+      b.style.width = M.DG.W + "px";
+      b.style.height = M.DG.H + "px";
+      if (n.branch) b.appendChild(el("span", "dg-plus", n.open ? "−" : "+"));
+      b.appendChild(el("span", "dg-label", t(n.label)));
+      b.appendChild(el("span", "tcount", String(M.countFor(DATA, n.id))));
+      b.addEventListener("click", function (ev) {
+        if (n.branch) {
+          // the +/− badge toggles; the node body only reveals (his "touch and they appear")
+          if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
+          if (!expanded[n.id]) expanded[n.id] = true;
+          if (n.id === "root") { current = "root"; render(); return; }
+          renderDiagram();
+          return;
+        }
+        current = n.id;
+        render();
+      });
+      host.appendChild(b);
+    });
   }
 
   function head(title, count, unit) {
@@ -130,9 +137,11 @@
     return w;
   }
 
-  function panelOnboardBody() {
+  function panelOnboard() {
     var w = el("div");
-    M.groupBy(M.crewOn(DATA.crew), "rig").forEach(function (g) {
+    var on = M.crewOn(DATA.crew);
+    w.appendChild(head(t("p.crewOn"), on.length, t("p.count.people")));
+    M.groupBy(on, "rig").forEach(function (g) {
       var gd = el("div", "group");
       var h = el("h3");
       h.appendChild(el("span", "", g.key));
@@ -148,14 +157,6 @@
       gd.appendChild(row);
       w.appendChild(gd);
     });
-    return w;
-  }
-
-  function panelOnboard() {
-    var w = el("div");
-    var on = M.crewOn(DATA.crew);
-    w.appendChild(head(t("p.crewOn"), on.length, t("p.count.people")));
-    w.appendChild(panelOnboardBody());
     return w;
   }
 
@@ -192,7 +193,7 @@
 
   function render() {
     renderChrome();
-    renderTree();
+    renderDiagram();
     renderMain();
   }
 

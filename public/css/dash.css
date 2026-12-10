@@ -78,26 +78,29 @@ body {
 .demo-dot { display: inline-flex; align-items: center; gap: 8px; color: var(--v-muted); font-size: 12px; }
 .demo-dot i { width: 6px; height: 6px; border-radius: 50%; background: var(--v-accent-fill); }
 
-.layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
-@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-
-.tree { padding: 14px; }
-.tree ul { list-style: none; margin: 0; padding: 0; }
-.tree ul ul { margin-inline-start: 14px; padding-inline-start: 12px; border-inline-start: 1px solid var(--v-border); }
-.tnode { margin-block: 2px; }
-.tbtn {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  padding: 8px 12px; border: 0; border-radius: var(--v-radius); background: transparent;
-  color: var(--v-text); font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: start;
+/* Interactive diagram: his 2026-12-10 voice, a map where a touch reveals the next nodes.
+   The drawing itself is always laid out left to right like his sketch, in both languages. */
+.dgwrap { padding: 18px; margin-block-end: 16px; overflow-x: auto; }
+.dg { position: relative; direction: ltr; min-width: 100%; }
+.dg-edges { position: absolute; inset-inline-start: 0; top: 0; }
+.dg-edge { fill: none; stroke: var(--v-border); stroke-width: 1.5; }
+.dg-node {
+  position: absolute; display: flex; align-items: center; gap: 8px;
+  padding: 0 14px; border: 0; border-radius: var(--v-radius);
+  background: var(--v-surface); box-shadow: inset 0 0 0 1px var(--v-rim);
+  color: var(--v-text); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
-.tbtn .tlabel { flex: 1; }
-.tbtn .caret { color: var(--v-muted); font-size: 11px; width: 14px; flex: none; }
-.tbtn:hover { background: var(--v-hover); }
-.tbtn.on { background: var(--v-accent-soft); color: var(--v-accent); }
-.tbtn.branch { color: var(--v-muted); }
-.tbtn.branch:hover, .tbtn.branch.on { color: var(--v-text); }
-.tcount { font-size: 11.5px; font-weight: 600; color: var(--v-muted); background: var(--v-well); border-radius: 999px; padding: 2px 9px; }
-.tbtn.on .tcount { background: var(--v-accent-soft); color: var(--v-accent); }
+.dg-node:hover { background: var(--v-well2); }
+.dg-node.on { background: var(--v-accent-soft); box-shadow: inset 0 0 0 1px var(--v-accent); color: var(--v-accent); }
+.dg-node .dg-label { flex: 1; text-align: center; }
+.dg-node.branch .dg-label { font-weight: 700; }
+.dg-plus {
+  display: grid; place-items: center; width: 20px; height: 20px; flex: none;
+  border-radius: 50%; background: var(--v-accent-soft); color: var(--v-accent);
+  font-size: 13px; font-weight: 700;
+}
+.dg-node.on .tcount { background: var(--v-accent-soft); color: var(--v-accent); }
+.tcount { font-size: 11.5px; font-weight: 600; color: var(--v-muted); background: var(--v-well); border-radius: 999px; padding: 2px 9px; flex: none; }
 
 .main { padding: 24px 24px 18px; min-height: 480px; }
 .phead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-block-end: 14px; }

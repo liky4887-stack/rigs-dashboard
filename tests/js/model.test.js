@@ -14,6 +14,30 @@ test("tree matches the owner's sketches exactly (2026-12-03 page + 2026-12-10 st
   assert.deepStrictEqual(M.leaves(), ["books", "parts", "pms", "mservice", "mparts", "moperation", "onboard", "offrig", "location", "status", "type", "mr"]);
 });
 
+test("diagram layout: only the root at first, children appear when a branch is pressed", () => {
+  const first = M.layout({});
+  assert.strictEqual(first.nodes.length, 1);
+  assert.strictEqual(first.paths.length, 0);
+  assert.strictEqual(first.nodes[0].id, "root");
+
+  const open = M.layout({ root: true });
+  assert.deepStrictEqual(open.nodes.map((n) => n.id), ["root", "equipment", "crew", "location", "status", "type", "mr"]);
+  assert.strictEqual(open.paths.length, 6);
+  // x grows with depth; the root sits at the midpoint of its children
+  const byId = Object.fromEntries(open.nodes.map((n) => [n.id, n]));
+  assert.ok(byId.equipment.x > byId.root.x);
+  assert.strictEqual(byId.root.y, (byId.equipment.y + byId.mr.y) / 2);
+
+  const full = M.layout({ root: true, equipment: true, manuals: true, crew: true });
+  assert.strictEqual(full.nodes.length, 16);
+  assert.strictEqual(full.paths.length, 15);
+  const f = Object.fromEntries(full.nodes.map((n) => [n.id, n]));
+  assert.strictEqual(f.equipment.y, (f.books.y + f.manuals.y) / 2);
+  assert.strictEqual(f.manuals.y, (f.mservice.y + f.moperation.y) / 2);
+  // every path is an elbow connector between two visible nodes
+  full.paths.forEach((p) => assert.match(p.d, /^M \d+ \d+ H \d+ V \d+ H \d+$/));
+});
+
 test("manuals demo data: every rig has one Service, one Parts and one Operation manual", () => {
   assert.strictEqual(DATA.manuals.length, 36);
   const kinds = new Set(["Service", "Parts", "Operation"]);

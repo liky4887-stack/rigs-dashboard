@@ -37,6 +37,45 @@
     return out;
   }
 
+  // Interactive diagram layout (his 2026-12-10 voice: a map, touch a node and the next
+  // thing appears, not a sidebar). Pure geometry so node tests can lock it.
+  var DG = { W: 170, H: 46, LEVEL: 110, ROW: 16, PAD: 24 };
+
+  function layout(expanded) {
+    var nodes = [], edges = [], slot = 0, maxDepth = 0;
+    (function place(node, depth, parent) {
+      maxDepth = Math.max(maxDepth, depth);
+      var open = !!expanded[node.id];
+      var entry = { id: node.id, label: node.label, depth: depth, branch: !!node.children, open: open, x: 0, y: 0 };
+      nodes.push(entry);
+      if (node.children && open) {
+        node.children.forEach(function (ch) { place(ch, depth + 1, entry); });
+        // midpoint of the direct children's centers
+        var kids = nodes.slice(nodes.indexOf(entry) + 1).filter(function (n) { return n.depth === depth + 1; });
+        entry.y = (kids[0].y + kids[kids.length - 1].y) / 2;
+        kids.forEach(function (k) { edges.push({ from: node.id, to: k.id }); });
+      } else {
+        entry.slot = slot;
+        entry.y = DG.PAD + slot * (DG.H + DG.ROW) + DG.H / 2;
+        slot++;
+      }
+      entry.x = DG.PAD + depth * (DG.W + DG.LEVEL) + DG.W / 2;
+    })(TREE[0], 0, null);
+    var byId = {};
+    nodes.forEach(function (n) { byId[n.id] = n; });
+    var paths = edges.map(function (e) {
+      var p = byId[e.from], c = byId[e.to];
+      var x1 = p.x + DG.W / 2, x2 = c.x - DG.W / 2, mid = (x1 + x2) / 2;
+      return { from: e.from, to: e.to, d: "M " + x1 + " " + p.y + " H " + mid + " V " + c.y + " H " + x2 };
+    });
+    return {
+      nodes: nodes,
+      paths: paths,
+      width: DG.PAD * 2 + (maxDepth + 1) * DG.W + maxDepth * DG.LEVEL,
+      height: DG.PAD * 2 + Math.max(1, slot) * (DG.H + DG.ROW) - DG.ROW
+    };
+  }
+
   function groupBy(list, key) {
     var out = [];
     var seen = {};
@@ -92,5 +131,5 @@
     return 0;
   }
 
-  return { TREE: TREE, leaves: leaves, groupBy: groupBy, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND };
+  return { TREE: TREE, leaves: leaves, groupBy: groupBy, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG };
 });
