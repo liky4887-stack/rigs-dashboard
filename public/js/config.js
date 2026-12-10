@@ -6,5 +6,9 @@
    every read for signed-out visitors. */
 window.RigConfig = {
   supabaseUrl: "https://drhzawvsidkkfobrtlao.supabase.co",
-  supabaseAnonKey: "sb_publishable_ri8Zz4qrcjptsmqRatFMjg_Z8l1qvs8"
+  supabaseAnonKey: "sb_publishable_ri8Zz4qrcjptsmqRatFMjg_Z8l1qvs8",
+  /* Worker sign-in account for worker.html: that page asks for a password only and
+     signs into this shared account. The address is never rendered on the page; the
+     password lives only in Supabase Auth and is typed by the worker at sign-in. */
+  workerEmail: "rigs-bench@internal.local"
 };
