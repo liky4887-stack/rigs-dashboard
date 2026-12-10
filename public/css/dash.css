@@ -164,3 +164,13 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .footer { display: flex; align-items: center; gap: 8px; margin-block-start: 28px; font-size: 12px; color: var(--v-muted); }
 .footer i { width: 6px; height: 6px; border-radius: 50%; background: var(--v-accent-fill); }
+
+/* The fleet opens as one vertical step on phones, with no diagram panning. */
+.dg.fleet-focus { display: block; }
+.fleet-focus-inner { display: grid; gap: 12px; padding: 4px; }
+.fleet-focus-title { margin: 0; font-size: 1.05rem; }
+.fleet-back { justify-self: start; min-height: 44px; }
+.fleet-focus-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fleet-rig { width: 100%; min-height: 44px; justify-content: center; text-align: center; border: 1px solid var(--v-border); }
+.fleet-rig-detail { grid-column: 1 / -1; padding: 8px; background: var(--v-well2); border-radius: 8px; }
+.fleet-rig-detail .meta { margin-block: 3px; }

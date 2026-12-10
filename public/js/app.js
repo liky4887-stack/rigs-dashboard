@@ -3,6 +3,7 @@
   var M = window.DashModel, I = window.DashI18n, DATA = window.DemoData;
   var lang = "ar";
   var current = "root";
+  var focusFleet = false;
   // His 2026-12-10 voice: a map diagram, touch a node and its children appear.
   // Only the root shows at first.
   var expanded = {};
@@ -28,10 +29,78 @@
     wrap.classList.toggle("more", more);
   }
 
+  function fleetFocus(host, wrap) {
+    host.className = "dg fleet-focus";
+    host.style.width = "";
+    host.style.minWidth = "";
+    host.style.minHeight = "";
+    wrap.scrollLeft = 0;
+    var nav = el("div", "fleet-focus-inner");
+    nav.dir = lang === "ar" ? "rtl" : "ltr";
+    var back = el("button", "chip fleet-back", t("p.backDiagram"));
+    back.type = "button";
+    back.addEventListener("click", function () {
+      focusFleet = false; current = "root"; expanded.fleet = false; wrap.scrollLeft = 0; render();
+      var fleet = host.querySelector('[data-node="fleet"]');
+      if (fleet) fleet.focus({ preventScroll: true });
+    });
+    nav.appendChild(back);
+    nav.appendChild(el("h2", "fleet-focus-title", t("tree.fleet")));
+    var list = el("div", "fleet-focus-list");
+    DATA.rigs.forEach(function (rig, i) {
+      var id = "rig:" + i;
+      var selected = current === id || current === "rig-equipment:" + i;
+      var button = el("button", "chip fleet-rig" + (selected ? " on" : ""), rig.id);
+      button.type = "button";
+      button.dataset.node = id;
+      button.setAttribute("aria-expanded", String(selected));
+      button.addEventListener("click", function () {
+        current = selected ? "fleet" : id;
+        render();
+        host.querySelector('[data-node="' + id + '"]').focus({ preventScroll: true });
+      });
+      list.appendChild(button);
+      if (selected) {
+        var info = el("div", "fleet-rig-detail");
+        info.appendChild(el("p", "meta", t("status." + rig.status) + " · " + t("type." + rig.type)));
+        var count = M.countFor(DATA, "rig-equipment:" + i);
+        info.appendChild(el("p", "meta", t(count ? "p.equipmentSelect" : "p.equipmentUnverified")));
+        if (count) {
+          var detail = el("button", "chip", t("tree.equipment"));
+          detail.type = "button";
+          detail.addEventListener("click", function () {
+            focusFleet = false;
+            expanded[id] = true;
+            expanded["rig-equipment:" + i] = true;
+            current = "rig-equipment:" + i;
+            render();
+            var node = host.querySelector('[data-node="rig-equipment:' + i + '"]');
+            if (node) node.scrollIntoView({ block: "nearest", inline: "nearest" });
+          });
+          info.appendChild(detail);
+        }
+        list.appendChild(info);
+      }
+    });
+    nav.appendChild(list);
+    host.appendChild(nav);
+    updateCue();
+  }
+
   function renderDiagram() {
     var host = document.getElementById("diagram");
     host.textContent = "";
+    if (focusFleet && dgOpts() === M.DG_COMPACT) {
+      fleetFocus(host, document.getElementById("dgwrap")); return;
+    }
+    host.className = "dg";
     var G = dgOpts();
+    var wrap = document.getElementById("dgwrap");
+    var onlyTop = Object.keys(expanded).every(function (id) { return id === "root" || !expanded[id]; });
+    if (G === M.DG_COMPACT && onlyTop) {
+      var compactWidth = Math.min(170, Math.floor((wrap.clientWidth - 52) / 2));
+      G = Object.assign({}, G, { PAD: 8, LEVEL: 16, DW: [compactWidth, compactWidth] });
+    }
     var lay = M.layout(expanded, G, M.treeFor(DATA));
     // explicit size so the pane scrolls sideways to every node on a phone
     host.style.width = lay.width + "px";
@@ -59,8 +128,15 @@
       if (n.branch) b.appendChild(el("span", "dg-plus", n.open ? "−" : "+"));
       // equipment nodes carry raw data names (stored values stay as entered)
       b.appendChild(el("span", "dg-label", n.raw ? n.raw : t(n.label)));
-      b.appendChild(el("span", "tcount", String(M.countFor(DATA, n.id))));
+      var count = M.countFor(DATA, n.id);
+      var key = n.id.split(":")[0];
+      if (count || (key !== "rig" && key !== "rig-equipment")) b.appendChild(el("span", "tcount", String(count)));
       b.addEventListener("click", function (ev) {
+        if (n.id === "fleet" && dgOpts() === M.DG_COMPACT) {
+          focusFleet = true; expanded.fleet = true; current = "fleet"; render();
+          host.querySelector(".fleet-back").focus({ preventScroll: true });
+          return;
+        }
         if (n.branch) {
           // the +/− badge toggles; the node body only reveals (his "touch and they appear")
           if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
@@ -68,10 +144,6 @@
           if (n.id === "root" || n.id === "fleet" || n.id.split(":")[0] === "rig" || n.id.split(":")[0] === "rig-equipment") {
             current = n.id;
             render();
-            if (n.id === "fleet" && window.matchMedia("(max-width: 700px)").matches) {
-              var firstRig = document.querySelector('.dg-node[data-node^="rig:"]');
-              if (firstRig) firstRig.scrollIntoView({ block: "nearest", inline: "nearest" });
-            }
             return;
           }
           renderDiagram();
@@ -216,7 +288,8 @@
       var rig = DATA.rigs[+key[1]];
       var count = M.countFor(DATA, current);
       p = el("div");
-      p.appendChild(head(rig.id + " · " + t("tree.equipment"), count, t("p.count.rows")));
+      if (count) p.appendChild(head(rig.id + " · " + t("tree.equipment"), count, t("p.count.rows")));
+      else p.appendChild(el("h2", "", rig.id + " · " + t("tree.equipment")));
       p.appendChild(el("p", "meta", t(count ? "p.equipmentSelect" : "p.equipmentUnverified")));
     }
     else if (current === "onboard") p = panelOnboard();
