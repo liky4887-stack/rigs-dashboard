@@ -38,3 +38,8 @@ The All 12 rigs branch opens one diagram node per demo rig. Each rig opens its
 own equipment section. The shared equipment samples remain under Equipment and
 are not assigned to a specific rig without a verified roster. The individual
 rig sections show an explicit empty state until rig-specific records exist.
+
+Script URLs in `index.html` include the first 12 hex characters of each file's
+SHA-256 (`sha256sum public/js/*.js`). Refresh the affected URL when a script
+changes so cached assets from different releases cannot mix. The Python suite
+checks every script URL against its contents.
