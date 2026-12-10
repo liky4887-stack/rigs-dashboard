@@ -3,7 +3,6 @@
   var M = window.DashModel, I = window.DashI18n, DATA = window.DemoData;
   var lang = "ar";
   var current = "root";
-  var focusFleet = false;
   var focusRig = -1;
   var rigOpen = {};
   // His 2026-12-10 voice: a map diagram, touch a node and its children appear.
@@ -31,57 +30,6 @@
     wrap.classList.toggle("more", more);
   }
 
-  function fleetFocus(host, wrap) {
-    host.className = "dg fleet-focus";
-    host.style.width = "";
-    host.style.minWidth = "";
-    host.style.minHeight = "";
-    wrap.scrollLeft = 0;
-    var nav = el("div", "fleet-focus-inner");
-    nav.dir = lang === "ar" ? "rtl" : "ltr";
-    var back = el("button", "chip fleet-back", t("p.backDiagram"));
-    back.type = "button";
-    back.addEventListener("click", function () {
-      focusFleet = false; current = "root"; expanded.fleet = false; wrap.scrollLeft = 0; render();
-      var fleet = host.querySelector('[data-node="fleet"]');
-      if (fleet) fleet.focus({ preventScroll: true });
-    });
-    nav.appendChild(back);
-    nav.appendChild(el("h2", "fleet-focus-title", t("tree.fleet")));
-    var list = el("div", "fleet-focus-list");
-    DATA.rigs.forEach(function (rig, i) {
-      var id = "rig:" + i;
-      var selected = current === id || current === "rig-equipment:" + i;
-      var button = el("button", "chip fleet-rig" + (selected ? " on" : ""), rig.id);
-      button.type = "button";
-      button.dataset.node = id;
-      button.setAttribute("aria-expanded", String(selected));
-      button.addEventListener("click", function () {
-        current = selected ? "fleet" : id;
-        render();
-        host.querySelector('[data-node="' + id + '"]').focus({ preventScroll: true });
-      });
-      list.appendChild(button);
-      if (selected) {
-        var info = el("div", "fleet-rig-detail");
-        info.appendChild(el("p", "meta", t("status." + rig.status) + " · " + t("type." + rig.type)));
-        var count = M.countFor(DATA, "rig-equipment:" + i);
-        info.appendChild(el("p", "meta", t(count ? "p.equipmentSelect" : "p.equipmentUnverified")));
-        var detail = el("button", "chip", t("p.rigDiagram"));
-        detail.type = "button";
-        detail.addEventListener("click", function () {
-          focusRig = i; rigOpen = {}; current = id; render();
-          host.querySelector(".fleet-back").focus({ preventScroll: true });
-        });
-        info.appendChild(detail);
-        list.appendChild(info);
-      }
-    });
-    nav.appendChild(list);
-    host.appendChild(nav);
-    updateCue();
-  }
-
   // Phone: one rig as a vertical list mirroring the original branching structure,
   // so nothing needs sideways panning. Empty equipment categories stay marked.
   function rigFocus(host, wrap, i) {
@@ -96,7 +44,7 @@
     var back = el("button", "chip fleet-back", t("tree.fleet"));
     back.type = "button";
     back.addEventListener("click", function () {
-      focusRig = -1; focusFleet = true; current = "rig:" + i; render();
+      focusRig = -1; expanded.root = true; current = "root"; render();
       var chip = host.querySelector('[data-node="rig:' + i + '"]');
       if (chip) chip.focus({ preventScroll: true });
     });
@@ -173,9 +121,6 @@
     if (focusRig >= 0 && dgOpts() === M.DG_COMPACT) {
       rigFocus(host, document.getElementById("dgwrap"), focusRig); return;
     }
-    if (focusFleet && dgOpts() === M.DG_COMPACT) {
-      fleetFocus(host, document.getElementById("dgwrap")); return;
-    }
     host.className = "dg";
     var G = dgOpts();
     var wrap = document.getElementById("dgwrap");
@@ -215,8 +160,8 @@
       // no zero badges: an empty category means missing records, not verified empty inventory
       if (count) b.appendChild(el("span", "tcount", String(count)));
       b.addEventListener("click", function (ev) {
-        if (n.id === "fleet" && dgOpts() === M.DG_COMPACT) {
-          focusFleet = true; expanded.fleet = true; current = "fleet"; render();
+        if (n.id.split(":")[0] === "rig" && dgOpts() === M.DG_COMPACT) {
+          focusRig = +n.id.split(":")[1]; rigOpen = {}; current = n.id; render();
           host.querySelector(".fleet-back").focus({ preventScroll: true });
           return;
         }
@@ -224,7 +169,7 @@
           // the +/− badge toggles; the node body only reveals (his "touch and they appear")
           if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
           if (!expanded[n.id]) expanded[n.id] = true;
-          if (n.id === "root" || n.id === "fleet" || n.id.split(":")[0] === "rig" || n.id.split(":")[0] === "rig-equipment") {
+          if (n.id === "root" || n.id.split(":")[0] === "rig" || n.id.split(":")[0] === "rig-equipment") {
             current = n.id;
             render();
             return;
@@ -371,7 +316,7 @@
     host.textContent = "";
     var p;
     var key = current.split(":");
-    if (current === "root" || current === "fleet") p = panelRoot();
+    if (current === "root") p = panelRoot();
     else if (key[0] === "rig") p = panelRoot(DATA.rigs[+key[1]]);
     else if (key[0] === "rig-equipment") {
       var rig = DATA.rigs[+key[1]];

@@ -26,7 +26,6 @@
         ] }
       ] };
     }
-    var eqKids = data.equipment.map(function (e, i) { return equipmentNode(e, i); });
     var rigKids = data.rigs.map(function (rig, i) {
       var mine = [];
       data.equipment.forEach(function (e, j) {
@@ -62,19 +61,11 @@
         { id: "rig-mr:" + i, label: "tree.mr" }
       ] };
     });
+    // His 2026-12-10 15:30 voice: no fleet-level split. The root holds the 12 rigs
+    // and each rig contains its own complete record (equipment, system, crew,
+    // location, status, type, repair history).
     return [
-      { id: "root", label: "tree.root", children: [
-        { id: "fleet", label: "tree.fleet", children: rigKids },
-        { id: "equipment", label: "tree.equipment", children: eqKids },
-        { id: "crew", label: "tree.crew", children: [
-          { id: "onboard", label: "tree.onboard" },
-          { id: "offrig", label: "tree.offrig" }
-        ] },
-        { id: "location", label: "tree.location" },
-        { id: "status", label: "tree.status" },
-        { id: "type", label: "tree.type" },
-        { id: "mr", label: "tree.mr" }
-      ] }
+      { id: "root", label: "tree.root", children: rigKids }
     ];
   }
 

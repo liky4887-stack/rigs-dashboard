@@ -34,13 +34,13 @@ CI (`ci.yml`) runs both suites, then serves the build and screenshots every tree
 Arabic and English (artifact `screenshots`). A claim is UNVERIFIED until the Actions run
 page of the same SHA shows it.
 
-The All 12 rigs branch opens one diagram node per demo rig. Each rig opens the
-same branching structure as the main diagram: equipment (books/manuals, spare
-parts, preventative maintenance), crew on board / off rig, location, status,
-type and maintenance history from that rig's own demo records. The shared
-equipment samples remain under Equipment and are not assigned to a specific
-rig without a verified roster; until rig-specific records exist, the rig's
-equipment categories show an explicit empty state and no count badges.
+The root of the diagram holds the 12 rigs directly (his 2026-12-10 15:30 voice:
+no fleet-level split). Each rig opens its own complete record: equipment,
+crew on board / off rig, location, status, type and maintenance history from
+that rig's own demo records. The rig's equipment keeps the original branching
+shape (books/manuals, spare parts, preventative maintenance) as clearly marked
+empty categories until verified rig-specific records exist; the shared sample
+equipment is never copied into a rig, and empty categories show no count badges.
 
 Script and stylesheet URLs in `index.html` include the first 12 hex characters of each file's
 SHA-256 (`sha256sum public/js/*.js`). Refresh the affected URL when a script or the stylesheet
