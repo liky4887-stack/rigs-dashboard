@@ -42,7 +42,7 @@ equipment samples remain under Equipment and are not assigned to a specific
 rig without a verified roster; until rig-specific records exist, the rig's
 equipment categories show an explicit empty state and no count badges.
 
-Script URLs in `index.html` include the first 12 hex characters of each file's
-SHA-256 (`sha256sum public/js/*.js`). Refresh the affected URL when a script
+Script and stylesheet URLs in `index.html` include the first 12 hex characters of each file's
+SHA-256 (`sha256sum public/js/*.js`). Refresh the affected URL when a script or the stylesheet
 changes so cached assets from different releases cannot mix. The Python suite
 checks every script URL against its contents.

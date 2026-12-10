@@ -4,6 +4,8 @@
   var lang = "ar";
   var current = "root";
   var focusFleet = false;
+  var focusRig = -1;
+  var rigOpen = {};
   // His 2026-12-10 voice: a map diagram, touch a node and its children appear.
   // Only the root shows at first.
   var expanded = {};
@@ -68,13 +70,8 @@
         var detail = el("button", "chip", t("p.rigDiagram"));
         detail.type = "button";
         detail.addEventListener("click", function () {
-          focusFleet = false;
-          expanded[id] = true;
-          expanded["rig-equipment:" + i] = true;
-          current = "rig-equipment:" + i;
-          render();
-          var node = host.querySelector('[data-node="rig-equipment:' + i + '"]');
-          if (node) node.scrollIntoView({ block: "nearest", inline: "nearest" });
+          focusRig = i; rigOpen = {}; current = id; render();
+          host.querySelector(".fleet-back").focus({ preventScroll: true });
         });
         info.appendChild(detail);
         list.appendChild(info);
@@ -85,9 +82,97 @@
     updateCue();
   }
 
+  // Phone: one rig as a vertical list mirroring the original branching structure,
+  // so nothing needs sideways panning. Empty equipment categories stay marked.
+  function rigFocus(host, wrap, i) {
+    host.className = "dg fleet-focus";
+    host.style.width = "";
+    host.style.minWidth = "";
+    host.style.minHeight = "";
+    wrap.scrollLeft = 0;
+    var rig = DATA.rigs[i];
+    var nav = el("div", "fleet-focus-inner");
+    nav.dir = lang === "ar" ? "rtl" : "ltr";
+    var back = el("button", "chip fleet-back", t("tree.fleet"));
+    back.type = "button";
+    back.addEventListener("click", function () {
+      focusRig = -1; focusFleet = true; current = "rig:" + i; render();
+      var chip = host.querySelector('[data-node="rig:' + i + '"]');
+      if (chip) chip.focus({ preventScroll: true });
+    });
+    nav.appendChild(back);
+    nav.appendChild(el("h2", "fleet-focus-title", rig.id));
+    nav.appendChild(el("p", "meta", t("status." + rig.status) + " \u00b7 " + t("type." + rig.type) + " \u00b7 " + rig.location));
+    var list = el("div", "fleet-branch-list");
+    function branch(id, label) {
+      var open = !!rigOpen[id];
+      var b = el("button", "chip fleet-rig fleet-branch" + (open ? " on" : ""), label);
+      b.type = "button";
+      b.dataset.node = id;
+      b.setAttribute("aria-expanded", String(open));
+      b.addEventListener("click", function () {
+        rigOpen[id] = !rigOpen[id]; render();
+        host.querySelector('[data-node="' + id + '"]').focus({ preventScroll: true });
+      });
+      return b;
+    }
+    function leaf(id, label) {
+      var b = el("button", "chip fleet-rig" + (current === id ? " on" : ""), label);
+      b.type = "button";
+      b.dataset.node = id;
+      var count = M.countFor(DATA, id);
+      if (count) b.appendChild(el("span", "tcount", String(count)));
+      b.addEventListener("click", function () {
+        current = id; render();
+        host.querySelector('[data-node="' + id + '"]').focus({ preventScroll: true });
+      });
+      return b;
+    }
+    function sub() { return el("div", "fleet-branch-sub"); }
+    list.appendChild(branch("rig-equipment:" + i, t("tree.equipment")));
+    if (rigOpen["rig-equipment:" + i]) {
+      var es = sub();
+      es.appendChild(el("p", "meta", t("p.equipmentUnverified")));
+      es.appendChild(branch("rqbm:" + i, t("tree.eqbm")));
+      es.appendChild(leaf("rqparts:" + i, t("tree.eqparts")));
+      es.appendChild(branch("rqpms:" + i, t("tree.eqpms")));
+      list.appendChild(es);
+      if (rigOpen["rqbm:" + i]) {
+        var bs = sub();
+        bs.appendChild(leaf("rqbm:" + i + ":service", t("tree.mservice")));
+        bs.appendChild(leaf("rqbm:" + i + ":parts", t("tree.mparts")));
+        bs.appendChild(leaf("rqbm:" + i + ":operation", t("tree.moperation")));
+        list.appendChild(bs);
+      }
+      if (rigOpen["rqpms:" + i]) {
+        var ps = sub();
+        ps.appendChild(leaf("rqsheets:" + i, t("tree.eqsheets")));
+        ps.appendChild(leaf("rqsched:" + i, t("tree.eqsched")));
+        list.appendChild(ps);
+      }
+    }
+    list.appendChild(branch("rig-crew:" + i, t("tree.crew")));
+    if (rigOpen["rig-crew:" + i]) {
+      var cs = sub();
+      cs.appendChild(leaf("rig-onboard:" + i, t("tree.onboard")));
+      cs.appendChild(leaf("rig-offrig:" + i, t("tree.offrig")));
+      list.appendChild(cs);
+    }
+    list.appendChild(leaf("rig-location:" + i, t("tree.location")));
+    list.appendChild(leaf("rig-status:" + i, t("tree.status")));
+    list.appendChild(leaf("rig-type:" + i, t("tree.type")));
+    list.appendChild(leaf("rig-mr:" + i, t("tree.mr")));
+    nav.appendChild(list);
+    host.appendChild(nav);
+    updateCue();
+  }
+
   function renderDiagram() {
     var host = document.getElementById("diagram");
     host.textContent = "";
+    if (focusRig >= 0 && dgOpts() === M.DG_COMPACT) {
+      rigFocus(host, document.getElementById("dgwrap"), focusRig); return;
+    }
     if (focusFleet && dgOpts() === M.DG_COMPACT) {
       fleetFocus(host, document.getElementById("dgwrap")); return;
     }

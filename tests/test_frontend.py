@@ -48,9 +48,10 @@ class TestFiles(unittest.TestCase):
             self.assertTrue((ROOT / "public" / font).is_file(), font)
 
     def test_dashboard_scripts_are_content_versioned(self):
-        # Unversioned script URLs can let browsers mix releases across a deployment.
+        # Unversioned asset URLs can let browsers mix releases across a deployment.
         sources = re.findall(r'<script src="(public/js/[^"]+)"', HTML)
-        self.assertEqual(len(sources), 4)
+        sources += re.findall(r'<link rel="stylesheet" href="(public/css/[^"]+)"', HTML)
+        self.assertEqual(len(sources), 5)
         for source in sources:
             path, separator, version = source.partition("?v=")
             self.assertTrue(separator, source)
