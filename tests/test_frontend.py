@@ -1,4 +1,5 @@
 """Frontend conventions for the standalone rigs dashboard. Own rules, same bar as the owner's other systems."""
+import hashlib
 import pathlib
 import re
 import subprocess
@@ -42,9 +43,19 @@ class TestJsHygiene(unittest.TestCase):
 class TestFiles(unittest.TestCase):
     def test_referenced_assets_exist(self):
         for src in re.findall(r'(?:src|href)="(public/[^"]+)"', HTML):
-            self.assertTrue((ROOT / src).is_file(), src)
+            self.assertTrue((ROOT / src.split("?", 1)[0]).is_file(), src)
         for font in re.findall(r'url\("\.\./(fonts/[^"]+)"\)', CSS):
             self.assertTrue((ROOT / "public" / font).is_file(), font)
+
+    def test_dashboard_scripts_are_content_versioned(self):
+        # Unversioned script URLs can let browsers mix releases across a deployment.
+        sources = re.findall(r'<script src="(public/js/[^"]+)"', HTML)
+        self.assertEqual(len(sources), 4)
+        for source in sources:
+            path, separator, version = source.partition("?v=")
+            self.assertTrue(separator, source)
+            expected = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()[:12]
+            self.assertEqual(version, expected, f"Refresh the cache version for {path}")
 
     def test_node_suite_passes(self):
         r = subprocess.run(["node", "--test", "tests/js/model.test.js"], cwd=ROOT, capture_output=True, text=True)

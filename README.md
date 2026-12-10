@@ -33,3 +33,8 @@ python -m unittest discover -s tests -t .
 CI (`ci.yml`) runs both suites, then serves the build and screenshots every tree panel in
 Arabic and English (artifact `screenshots`). A claim is UNVERIFIED until the Actions run
 page of the same SHA shows it.
+
+Script URLs in `index.html` include the first 12 hex characters of each file's
+SHA-256 (`sha256sum public/js/*.js`). Refresh the affected URL when a script
+changes so cached assets from different releases cannot mix. The Python suite
+checks every script URL against its contents.
