@@ -8,20 +8,32 @@ const BASE = process.env.BASE || "http://127.0.0.1:8000";
 const OUT = process.env.OUT || "screenshots";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const debug = [];
-// Configured builds (real Supabase URL in config.js) must show the sign-in chip
-// signed out, with empty templates and no edit controls; template builds (empty
-// config) must show no chip. A signed-out mock keeps CI off the live project.
-const CONFIGURED = /supabaseUrl:\s*"https?:/.test(fs.readFileSync("public/js/config.js", "utf8"));
-const SIGNED_OUT_MOCK = () => {
-  const ok = (data) => Promise.resolve({ data, error: null });
-  const tb = (p, extra) => Object.assign({ then: (f) => p.then(f) }, extra || {});
+// Keep browser tests off the live project. Each new page starts signed out
+// unless given the fixture for a previously authenticated, approved viewer.
+const MOCK = (initialRole) => {
+  const rigs = Array.from({length: 12}, (_, i) => ({id: "RD-" + (i + 1)}));
+  const user = {id: "fixture-user", email: "fixture@example.test"};
+  let role = initialRole;
+  const ok = (data) => Promise.resolve({data, error: null});
+  let listener;
+  window.__rigReads = [];
+  const session = () => role ? {user} : null;
   window.RigDbMock = {
     auth: {
-      getSession: () => ok({ session: null }),
-      signInWithPassword: () => ok({ session: null, error: null }),
-      signOut: () => ok({})
+      getSession: () => ok({session: session()}),
+      onAuthStateChange: (fn) => { listener = fn; },
+      signInWithPassword: ({email, password}) => {
+        if (password !== "local-fixture-code") return Promise.resolve({error: new Error("denied")});
+        role = email === "not-authorized@example.test" ? "none" : "editor";
+        return ok({session: session()});
+      },
+      signOut: () => { role = null; if (listener) listener("SIGNED_OUT"); return ok({}); }
     },
-    from: () => ({ select: () => tb(ok([]), { eq: () => ok([]) }) }),
+    from: (name) => ({select: () => {
+      window.__rigReads.push(name);
+      const membership = name === "rig_editors" && role === "editor" || name === "rig_viewers" && role === "viewer";
+      return {eq: () => ok(membership ? [{user_id: user.id}] : []), then: (f) => ok(name === "rigs" ? rigs : []).then(f)};
+    }}),
     rpc: () => ok({})
   };
 };
@@ -66,8 +78,43 @@ const shotName = (id) => id.replace(/:/g, "_");
     await sleep(300);
   };
   try {
-    if (CONFIGURED) await page.evaluateOnNewDocument(SIGNED_OUT_MOCK);
-    await page.goto(BASE + "/index.html", { waitUntil: "networkidle2" });
+    const login = await browser.newPage();
+    await login.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await login.evaluateOnNewDocument(MOCK, null);
+    await login.goto(BASE + "/", { waitUntil: "networkidle2" });
+    await login.waitForSelector("#go:enabled");
+    if (await login.$("#dashboard-page, #owner-email:not([hidden])")) throw new Error("signed-out root must only mount the password form");
+    if ((await login.evaluate(() => window.__rigReads)).length) throw new Error("signed-out app made a database request");
+    await login.screenshot({path: OUT + "/mob-login-ar.png"});
+    await login.type("#pw", "wrong-fixture-code");
+    await login.click("#go");
+    await login.waitForFunction(() => document.querySelector("#msg").textContent.includes("تعذّر الدخول"));
+    await login.type("#pw", "local-fixture-code");
+    await login.click("#go");
+    await login.waitForSelector(".rig-card-edit");
+    if (new URL(login.url()).pathname !== "/") throw new Error("sign-in moved away from the root");
+    if ((await login.$$(".rig-card-edit")).length !== 12) throw new Error("each rig needs one direct edit button");
+    await login.screenshot({path: OUT + "/mob-editor-ar.png"});
+    await login.click(".rig-card-edit");
+    await login.waitForSelector("#dashboard-page .edform");
+    await login.screenshot({path: OUT + "/mob-editor-form-ar.png"});
+    await login.click("#signout");
+    await login.waitForSelector("#go:enabled");
+    if (await login.$("#dashboard-page")) throw new Error("dashboard stayed mounted after sign-out");
+    await login.click("#login-switch");
+    await login.type("#owner-email", "not-authorized@example.test");
+    await login.type("#pw", "local-fixture-code");
+    await login.click("#go");
+    await login.waitForFunction(() => document.querySelector("#msg").textContent.includes("ليس لديه صلاحية"));
+    if (await login.$("#dashboard-page")) throw new Error("no-role account opened dashboard");
+    await login.$eval("#owner-email", input => input.value = "");
+    await login.type("#owner-email", "owner@example.test");
+    await login.type("#pw", "local-fixture-code");
+    await login.click("#go");
+    await login.waitForSelector(".rig-card-edit");
+    await login.close();
+    await page.evaluateOnNewDocument(MOCK, "viewer");
+    await page.goto(BASE + "/", { waitUntil: "networkidle2" });
     await page.waitForSelector(".dg-node", { timeout: 20000 });
     await sleep(600);
     debug.push("lang/dir " + (await page.evaluate(() => document.documentElement.lang + "/" + document.documentElement.dir)));
@@ -78,16 +125,8 @@ const shotName = (id) => id.replace(/:/g, "_");
       if (langRound === "en") { await page.click("#langbtn"); await sleep(400); }
       // initial state: only the root node, nothing else visible (his "not everything at first")
       if (langRound === "ar") {
-        const authChip = await page.evaluate(() => !!document.getElementById("authbtn"));
-        if (CONFIGURED) {
-          if (!authChip) throw new Error("configured mode must show the sign-in chip");
-          if (await page.evaluate(() => !!document.querySelector(".edbar")))
-            throw new Error("signed-out visitor must not see edit controls");
-        } else if (authChip) {
-          throw new Error("template mode must not show a sign-in chip");
-        }
-        const tagTxt = await page.evaluate(() => document.getElementById("demotag").textContent);
-        if (!/قوالب فارغة/.test(tagTxt)) throw new Error("template tag missing, got: " + tagTxt);
+        if (await page.$("#authbtn, .edbar, .rig-card-edit")) throw new Error("viewer unexpectedly has edit controls");
+        if (!/قراءة فقط/.test(await page.$eval("#demotag", n => n.textContent))) throw new Error("viewer role missing");
         const n = await nodeCount();
         const edges = await page.evaluate(() => document.querySelectorAll(".dg-edge").length);
         debug.push("initial nodes " + n + ", edges " + edges);
@@ -120,7 +159,7 @@ const shotName = (id) => id.replace(/:/g, "_");
         await clickNode(node);
         const name = shotName(node) + "-" + langRound;
         await page.screenshot({ path: OUT + "/" + name + ".png" });
-        const txt = await page.evaluate(() => document.querySelector(".main").innerText);
+        const txt = await page.evaluate(() => document.querySelector("#main").innerText);
         debug.push(name + " text: " + txt.replace(/\n/g, " | ").slice(0, 240));
         if (langRound === "ar") {
           const checks = CHECKS[node] || [];
@@ -155,8 +194,8 @@ const shotName = (id) => id.replace(/:/g, "_");
         , rpc: (fn, args) => { calls.push({ fn, args }); return ok({ ...args.p_payload, id: args.p_id || "new-1" }); }
       };
     });
-    await ep.goto(BASE + "/index.html", { waitUntil: "networkidle2" });
-    await ep.waitForSelector("#authbtn", { timeout: 20000 });
+    await ep.goto(BASE + "/", { waitUntil: "networkidle2" });
+    await ep.waitForSelector(".rig-card-edit", { timeout: 20000 });
     await sleep(700);
     const tag = await ep.evaluate(() => document.getElementById("demotag").textContent);
     if (!/مسؤول التعديل/.test(tag)) throw new Error("editor tag missing, got: " + tag);
@@ -170,7 +209,7 @@ const shotName = (id) => id.replace(/:/g, "_");
       await sleep(300);
     };
     await eclick("root"); await eclick("rig:0"); await eclick("rig-crew:0"); await eclick("rig-onboard:0");
-    const panelTxt = await ep.evaluate(() => document.querySelector(".main").innerText);
+    const panelTxt = await ep.evaluate(() => document.querySelector("#main").innerText);
     if (!/شخص اختباري/.test(panelTxt)) throw new Error("editor pass: mock crew row not rendered");
     if (!(await ep.evaluate(() => !!document.querySelector(".edbar")))) throw new Error("editor pass: no edit bar for a signed-in editor");
     await ep.screenshot({ path: OUT + "/edit-bar-ar.png" });
@@ -216,7 +255,8 @@ const shotName = (id) => id.replace(/:/g, "_");
     const mob = await browser.newPage();
     await mob.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
     mob.on("pageerror", (e) => debug.push("mob pageerror " + e.message));
-    await mob.goto(BASE + "/index.html", { waitUntil: "networkidle2" });
+    await mob.evaluateOnNewDocument(MOCK, "viewer");
+    await mob.goto(BASE + "/", { waitUntil: "networkidle2" });
     await mob.waitForSelector(".dg-node", { timeout: 20000 });
     await sleep(500);
     const tapNode = async (id) => {
@@ -271,7 +311,7 @@ const shotName = (id) => id.replace(/:/g, "_");
     await tapNode("rqbm:0");
     await mob.screenshot({ path: OUT + "/mob-open-manuals-ar.png" });
     await tapNode("rqbm:0:service");
-    const mobTxt = await mob.evaluate(() => document.querySelector(".main").innerText);
+    const mobTxt = await mob.evaluate(() => document.querySelector("#main").innerText);
     if (!/لا توجد بيانات معدات موثّقة/.test(mobTxt)) throw new Error("mobile: empty service category did not open its missing-data panel");
     const mobNoX = await mob.evaluate(() => document.querySelector("#dgwrap").scrollWidth - document.querySelector("#dgwrap").clientWidth);
     if (mobNoX !== 0) throw new Error("mobile: rig record scrolls sideways (" + mobNoX + ")");

@@ -13,10 +13,8 @@ its own repo, nothing shared between the two.
 - Arabic-first RTL, English switch in the top bar.
 - Look: the H&E dark glass theme (values re-created from the live H&E stylesheet),
   Readex Pro (OFL) self-hosted in `public/fonts/`. H&E's own font is commercial, so it is not used.
-- Data: the site publishes EMPTY TEMPLATES only (owner's 2026-12-10 15:56 voice):
-  `public/js/empty.js` builds 12 rig shells with every field unset. With a Supabase
-  connection (below), a signed-in authorized person fills and edits the records and
-  they persist; every save also writes a change-log row with an optional reason.
+- Data is served by Supabase only to signed-in accounts with access. Its schema seeds
+  the 12 empty rig shells, and every save writes an audit row with an optional reason.
 
 ## Supabase connection (manual data entry)
 
@@ -29,7 +27,7 @@ its own repo, nothing shared between the two.
    adds a change log with an audit trigger. Follow its header to create the
    responsible person's login and add them to `rig_editors`.
 3. Paste the project's URL and anon key into `public/js/config.js`. Empty values
-   keep the site in read-only template mode. supabase-js is vendored in
+   keep the dashboard closed. supabase-js is vendored in
    `public/js/vendor/` and only downloaded by the browser when a config exists.
 
 Access model: anonymous visitors and signed-in accounts with no approved role read
@@ -38,17 +36,18 @@ edit. There is no delete for app roles (grant-level revoke + no delete policy);
 project administrators bypass RLS by Postgres design, which is the owner's own
 admin access, not an app path.
 
-Editing-team sign-in: `worker.html` is a password-only sign-in page for the shared
-editing account (no email field, no signup; the account address lives in
-`config.js` as `workerEmail` and is never rendered). A successful sign-in continues
-to `index.html`, where the `rig_editors` membership check turns on edit controls.
-Owner sign-in on `index.html` is unchanged.
+Sign in at `/`. The default form takes the shared editing team's password only;
+owners can switch to the existing email/password form on the same page. Sign-in
+must resolve an approved role and load the real records before mounting the
+working dashboard. Editor accounts see Edit on each rig card and the existing
+edit actions in its detail panels. Sign out at the bottom of the page.
+Netlify redirects `/worker`, `/worker.html` and `/index.html` to `/`.
 
 ## Run
 
 ```
 python3 -m http.server 8000
-# open http://127.0.0.1:8000/index.html
+# open http://127.0.0.1:8000/
 ```
 
 ## Test
@@ -66,7 +65,7 @@ page of the same SHA shows it.
 The root of the diagram holds the 12 rigs directly (his 2026-12-10 15:30 voice:
 no fleet-level split). Each rig opens its own complete record: equipment,
 crew on board / off rig, location, status, type and maintenance history from
-that rig's own demo records. The rig's equipment keeps the original branching
+that rig's own records. The rig's equipment keeps the original branching
 shape (books/manuals, spare parts, preventative maintenance) as clearly marked
 empty categories until verified rig-specific records exist; the shared sample
 equipment is never copied into a rig, and empty categories show no count badges.

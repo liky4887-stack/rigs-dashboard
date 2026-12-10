@@ -1,13 +1,10 @@
-/* Sign-in and edit surface. Inert unless public/js/config.js is configured; then a
-   sign-in chip appears in the top bar. A signed-in user listed in rig_editors gets
-   add/edit controls on the open panel; every save goes through RigDb.saveRow, which
-   also writes the change-log row with the editor's optional reason. No delete
-   control exists anywhere, matching the schema. */
+/* Dashboard editing. Only the authenticated gate initializes the client and role.
+   Saves use the existing audited RPC; there is no delete control. */
 (function () {
   var M = window.DashModel, I = window.DashI18n, DB = window.RigDb;
   if (!DB || !DB.configured()) return;
 
-  var client = null, session = null, isEditor = false, isViewer = false, openForm = null;
+  var client = null, isEditor = false, openForm = null, mountVersion = 0;
 
   function lang() { return document.documentElement.lang === "en" ? "en" : "ar"; }
   function t(k) { return I.t(lang(), k); }
@@ -83,83 +80,8 @@
     return null;
   }
 
-  // ---- auth ---------------------------------------------------------------
-
-  function authChip() {
-    var side = document.querySelector(".top-side");
-    if (!side || document.getElementById("authbtn")) return;
-    var b = el("button", "chip", session ? t("auth.signout") : t("auth.signin"));
-    b.id = "authbtn";
-    b.type = "button";
-    b.addEventListener("click", function () {
-      if (session) signOut(); else openAuth();
-    });
-    side.insertBefore(b, side.firstChild);
-    refreshTag();
-  }
-
-  function refreshTag() {
-    var tag = document.getElementById("demotag");
-    if (!tag) return;
-    tag.textContent = session
-      ? (isEditor ? t("auth.editor") + " · " + (session.user.email || "") : (isViewer ? t("auth.viewer") : t("auth.norole")))
-      : t("app.templates");
-  }
-
-  function openAuth() {
-    closeForm();
-    var card = el("div", "edform authcard");
-    card.appendChild(el("h3", "", t("auth.signin")));
-    var em = el("input", "edin"); em.type = "email"; em.placeholder = t("auth.email");
-    var pw = el("input", "edin"); pw.type = "password"; pw.placeholder = t("auth.password");
-    var msg = el("div", "edmsg", "");
-    var go = el("button", "chip on", t("auth.signin")); go.type = "button";
-    go.addEventListener("click", function () {
-      msg.textContent = "";
-      go.disabled = true;
-      client.auth.signInWithPassword({ email: em.value.trim(), password: pw.value }).then(function (res) {
-        go.disabled = false;
-        if (res.error) { msg.textContent = t("auth.failed"); return; }
-        session = res.data.session;
-        afterAuth();
-      });
-    });
-    card.appendChild(em); card.appendChild(pw); card.appendChild(go); card.appendChild(msg);
-    document.querySelector(".page").appendChild(card);
-    em.focus();
-  }
-
-  function signOut() {
-    client.auth.signOut().then(function () {
-      session = null; isEditor = false; isViewer = false;
-      var b = document.getElementById("authbtn");
-      if (b) b.textContent = t("auth.signin");
-      refreshTag();
-      window.RigApp.setData(window.EmptyData);
-    });
-  }
-
-  // Membership first: a signed-in account with no approved role (neither
-  // rig_editors nor rig_viewers) keeps the empty templates and reads nothing.
-  function afterAuth() {
-    closeForm();
-    authChipRefresh();
-    client.from("rig_editors").select("email").eq("user_id", session.user.id).then(function (r1) {
-      isEditor = !!(r1 && r1.data && r1.data.length);
-      return client.from("rig_viewers").select("email").eq("user_id", session.user.id);
-    }).then(function (r2) {
-      isViewer = !!(r2 && r2.data && r2.data.length);
-      if (!isEditor && !isViewer) { refreshTag(); window.RigApp.render(); return; }
-      DB.fetchAll(client).then(function (data) {
-        window.RigApp.setData(data);
-        refreshTag();
-      });
-    });
-  }
-
-  function authChipRefresh() {
-    var b = document.getElementById("authbtn");
-    if (b) b.textContent = session ? t("auth.signout") : t("auth.signin");
+  function refreshTag(tag) {
+    if (tag) tag.textContent = t(isEditor ? "auth.editor" : "auth.viewer");
   }
 
   // ---- edit forms -----------------------------------------------------------
@@ -169,7 +91,7 @@
   }
 
   function openEdit(spec, row) {
-    if (!isEditor) { openAuth(); return; }
+    if (!isEditor || !client) return;
     closeForm();
     var card = el("div", "edform");
     card.appendChild(el("h3", "", (row ? t("edit.edit") : t("edit.add")) + " · " + t("tbl." + spec.table)));
@@ -219,11 +141,14 @@
       }
       save.disabled = true;
       msg.textContent = "";
-      DB.saveRow(client, spec.table, payload, { reason: reason.value.trim() || null })
-        .then(function () { return DB.fetchAll(client); })
+      var saveClient = client, version = mountVersion;
+      DB.saveRow(saveClient, spec.table, payload, { reason: reason.value.trim() || null })
+        .then(function () { if (version === mountVersion) return DB.fetchAll(saveClient); })
         .then(function (data) {
+          if (version !== mountVersion) return;
           closeForm();
           window.RigApp.setData(data);
+          document.getElementById("save-status").textContent = t("edit.saved");
         })
         .catch(function () {
           save.disabled = false;
@@ -233,14 +158,13 @@
     row2.appendChild(save); row2.appendChild(cancel);
     card.appendChild(row2);
     card.appendChild(msg);
-    document.querySelector(".page").appendChild(card);
+    document.getElementById("dashboard-page").appendChild(card);
     openForm = card;
   }
 
   // Called by app.js after every main-panel render.
   function decorate(host, panel) {
-    authChip();
-    if (!session || !isEditor) return;
+    if (!client || !isEditor) return;
     var spec = panelSpec(panel);
     if (!spec) return;
     var bar = el("div", "edbar");
@@ -263,21 +187,22 @@
     host.insertBefore(bar, host.firstChild);
   }
 
-  window.RigEdit = { decorate: decorate };
-
-  // ---- boot ------------------------------------------------------------------
-  // Deferred to window load: a promise microtask can run between script tags,
-  // before app.js has defined window.RigApp.
-  window.addEventListener("load", function () {
-    DB.ensureVendor().then(function () {
-    client = DB.createClient();
-    return client.auth.getSession();
-  }).then(function (res) {
-    session = res && res.data ? res.data.session : null;
-    authChip();
-    if (session) afterAuth();
-    }).catch(function () {
-      authChip();
-    });
-  });
+  window.RigEdit = {
+    configure: function (authClient, role) {
+      mountVersion++;
+      closeForm();
+      client = authClient;
+      isEditor = role === "editor";
+    },
+    decorateRigCard: function (card, rig) {
+      if (!client || !isEditor) return;
+      var edit = el("button", "chip rig-card-edit", t("edit.edit"));
+      edit.type = "button";
+      edit.setAttribute("aria-label", t("edit.edit") + " " + rig.id);
+      edit.addEventListener("click", function () { openEdit({ table: "rigs", base: { id: rig.id }, single: true }, rig); });
+      card.appendChild(edit);
+    },
+    refreshTag: refreshTag,
+    decorate: decorate
+  };
 })();

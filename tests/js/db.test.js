@@ -69,7 +69,7 @@ test("configured: only with both URL and key", () => {
 
 test("empty shells: no count badges on unset rig fields", () => {
   const M = require("../../public/js/model.js");
-  const E = require("../../public/js/empty.js");
+  const E = require("./empty.js");
   assert.strictEqual(M.countFor(E, "rig-location:0"), 0);
   assert.strictEqual(M.countFor(E, "rig-status:0"), 0);
   assert.strictEqual(M.countFor(E, "rig-type:0"), 0);

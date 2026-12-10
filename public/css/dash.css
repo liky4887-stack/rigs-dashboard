@@ -194,3 +194,21 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 .edrow { display: flex; gap: 8px; margin-block-start: 14px; }
 .edmsg { color: #ff9c8a; font-size: 13px; margin-block-start: 10px; min-height: 1em; }
 .authcard { }
+
+/* Login gate: the dashboard is not mounted until access is confirmed. */
+  .sgwrap { grid-template-columns: minmax(0, 1fr); display: grid; place-items: center; min-height: 46vh; }
+  .sgcard { width: 100%; max-width: 420px; box-sizing: border-box; }
+  .sgcard h2 { margin-block: 0 4px; font-size: 18px; }
+  .sgcard .meta { margin-block: 0 6px; }
+  .sgpw { position: relative; }
+  .sgpw .edin { padding-inline-end: 64px; }
+  .sgeye { position: absolute; inset-inline-end: 8px; inset-block-start: 50%; transform: translateY(-50%);
+    background: none; border: 0; color: var(--v-muted, #9fb0c3); font: inherit; font-size: 12px;
+    cursor: pointer; padding: 6px; }
+  .sgeye:hover { color: var(--v-text, #e8eef5); }
+.page[hidden], .edlabel[hidden], .edin[hidden], .chip[hidden] { display: none !important; }
+.sgswitch { margin-block-start: 12px; }
+.sgfooter { display: flex; justify-content: flex-end; margin-block-start: 12px; }
+
+.rig-card-edit { margin-block-start: 8px; }
+.save-status:not(:empty) { margin-block: 8px; }

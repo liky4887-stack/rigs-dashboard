@@ -58,6 +58,15 @@ class TestFiles(unittest.TestCase):
             expected = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()[:12]
             self.assertEqual(version, expected, f"Refresh the cache version for {path}")
 
+    def test_public_gate_has_no_fixture_and_clean_legacy_routes(self):
+        self.assertIn('<template id="dashboard-template">', HTML)
+        self.assertNotIn("RD-", HTML)
+        self.assertFalse((ROOT / "public/js/empty.js").exists())
+        self.assertNotIn('id="authbtn"', HTML)
+        rules = {tuple(line.split()) for line in (ROOT / "_redirects").read_text().splitlines()}
+        for path in ["/worker", "/worker.html", "/index.html"]:
+            self.assertIn((path, "/", "301!"), rules)
+
     def test_vendor_bundle_hash_matches_db_loader(self):
         # db.js lazy-loads the vendored supabase-js with a content hash; a stale hash
         # silently serves an old bundle.

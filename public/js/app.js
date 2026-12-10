@@ -1,7 +1,7 @@
 /* Rendering only: every string goes through textContent, never raw HTML insertion. */
 (function () {
   var M = window.DashModel, I = window.DashI18n;
-  var DATA = window.EmptyData; // filled from Supabase after sign-in (public/js/edit.js)
+  var DATA = null; // provided by the authenticated dashboard bootstrap
   var lang = "ar";
   var current = "root";
   var focusRig = -1;
@@ -51,7 +51,7 @@
     });
     nav.appendChild(back);
     nav.appendChild(el("h2", "fleet-focus-title", rig.id));
-    nav.appendChild(el("p", "meta", t("status." + rig.status) + " \u00b7 " + t("type." + rig.type) + " \u00b7 " + rig.location));
+    nav.appendChild(el("p", "meta", (rig.status == null ? t("p.unset") : t("status." + rig.status)) + " · " + (rig.type == null ? t("p.unset") : t("type." + rig.type)) + " · " + show(rig.location)));
     var list = el("div", "fleet-branch-list");
     function branch(id, label) {
       var open = !!rigOpen[id];
@@ -240,6 +240,7 @@
       var n = DATA.crew.filter(function (x) { return x.rig === r.id && x.status === "On board"; }).length;
       rc.appendChild(el("b", "", String(n)));
       c.appendChild(rc);
+      if (!rig && window.RigEdit) window.RigEdit.decorateRigCard(c, r);
       grid.appendChild(c);
     });
     w.appendChild(grid);
@@ -368,7 +369,8 @@
     document.getElementById("sub").textContent = t("app.sub");
     document.getElementById("langbtn").textContent = t("app.lang");
     var tag = document.getElementById("demotag");
-    if (!tag.textContent) tag.textContent = t("app.templates");
+    if (window.RigEdit) window.RigEdit.refreshTag(tag);
+    document.getElementById("signout").textContent = t("auth.signout");
     document.title = t("app.title");
   }
 
@@ -380,18 +382,22 @@
 
   window.RigApp = {
     setData: function (d) { DATA = d; render(); },
+    clear: function () { DATA = null; current = "root"; focusRig = -1; rigOpen = {}; expanded = {}; },
     getData: function () { return DATA; },
     render: render
   };
-  document.getElementById("langbtn").addEventListener("click", function () {
-    lang = lang === "ar" ? "en" : "ar";
-    render();
-  });
+  window.RigApp.mount = function (data, initialLang) {
+    lang = initialLang;
+    document.getElementById("langbtn").addEventListener("click", function () {
+      lang = lang === "ar" ? "en" : "ar";
+      render();
+    });
+    document.getElementById("dgwrap").addEventListener("scroll", updateCue);
+    window.RigApp.setData(data);
+  };
   var rsz;
   window.addEventListener("resize", function () {
     clearTimeout(rsz);
-    rsz = setTimeout(renderDiagram, 150);
+    if (DATA) rsz = setTimeout(function () { if (DATA) renderDiagram(); }, 150);
   });
-  document.getElementById("dgwrap").addEventListener("scroll", updateCue);
-  render();
 })();

@@ -38,7 +38,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           python3 -m http.server 8000 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8000/index.html && break || sleep 1; done
-          for f in public/css/dash.css public/js/i18n.js public/js/empty.js public/js/model.js public/js/config.js public/js/db.js public/js/edit.js public/js/app.js public/fonts/readex-pro-arabic-400-normal.woff2; do
+          for f in public/css/dash.css public/js/i18n.js public/js/worker.js public/js/model.js public/js/config.js public/js/db.js public/js/edit.js public/js/app.js public/fonts/readex-pro-arabic-400-normal.woff2; do
             echo "asset $f -> $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/$f)"
           done
           npm install --no-save puppeteer-core

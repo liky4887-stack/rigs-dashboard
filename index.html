@@ -4,11 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>لوحة الحفارات</title>
-<link rel="stylesheet" href="public/css/dash.css?v=628364d7ca44">
+<link rel="stylesheet" href="public/css/dash.css?v=cd7eab75ead0">
 </head>
 <body>
 <div class="mesh"><i></i><i></i><i></i></div>
-<div class="page">
+<div class="page" id="login-page">
+  <header class="pane topbar">
+    <div>
+      <h1 id="login-title">لوحة الحفارات</h1>
+      <div class="sub" id="login-sub"></div>
+    </div>
+    <div class="top-side">
+      <button class="chip" id="login-lang" type="button">English</button>
+    </div>
+  </header>
+  <main class="pane main sgwrap">
+    <section class="sgcard" aria-labelledby="login-mode">
+      <h2 id="login-mode">دخول فريق التعديل</h2>
+
+      <form id="signin" method="post" novalidate>
+        <label class="edlabel" for="owner-email" id="owner-email-label" hidden>البريد الإلكتروني</label>
+        <input class="edin" id="owner-email" type="email" autocomplete="username" hidden disabled>
+        <label class="edlabel" for="pw" id="password-label">الرمز السري</label>
+        <div class="sgpw">
+          <input class="edin" id="pw" type="password" autocomplete="current-password" required disabled>
+          <button class="sgeye" id="eye" type="button" disabled>إظهار</button>
+        </div>
+        <div class="edrow"><button class="chip on" id="go" type="submit" disabled>دخول</button></div>
+      </form>
+
+      <p class="edmsg" id="msg" role="status"></p>
+      <button class="chip sgswitch" id="login-switch" type="button" disabled>دخول المالك بالبريد</button>
+      <noscript><p>فعّل JavaScript لتسجيل الدخول.</p></noscript>
+    </section>
+  </main>
+  <div class="footer"><i></i><span>Rigs dashboard</span></div>
+</div>
+<template id="dashboard-template">
+<div class="page" id="dashboard-page">
   <header class="pane topbar">
     <div>
       <h1 id="title"></h1>
@@ -20,15 +53,18 @@
     </div>
   </header>
   <div class="dgstage"><section class="pane dgwrap" id="dgwrap" aria-label="diagram"><div class="dg" id="diagram"></div></section><div class="dg-cue" id="dgcue" hidden><span class="chevs"><i></i><i></i></span></div></div>
+  <div id="save-status" class="save-status" role="status"></div>
   <main class="pane main" id="main"></main>
+  <div class="sgfooter"><button class="chip" id="signout" type="button"></button></div>
   <div class="footer"><i></i><span>Rigs dashboard</span></div>
 </div>
-<script src="public/js/i18n.js?v=b9f44d05708a"></script>
-<script src="public/js/empty.js?v=328614078aac"></script>
+</template>
+<script src="public/js/i18n.js?v=707202993ba8"></script>
 <script src="public/js/model.js?v=aeace9c5be76"></script>
-<script src="public/js/config.js?v=c59b857edf2a"></script>
+<script src="public/js/config.js?v=51c7111ae5d8"></script>
 <script src="public/js/db.js?v=1c84becf5c1f"></script>
-<script src="public/js/edit.js?v=7bec9376eb0a"></script>
-<script src="public/js/app.js?v=f19ab38692d5"></script>
+<script src="public/js/edit.js?v=f51f6102570d"></script>
+<script src="public/js/app.js?v=2f11b0ea0bd3"></script>
+<script src="public/js/worker.js?v=a5c67f62d6bf"></script>
 </body>
 </html>
