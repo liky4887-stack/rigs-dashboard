@@ -1,0 +1,5 @@
+# Fail-closed: only the site itself is a public asset.
+# Any future top-level path is excluded unless listed here.
+/*
+!index.html
+!public
