@@ -1,5 +1,5 @@
 /* Dashboard editing. Only the authenticated gate initializes the client and role.
-   Saves use the existing audited RPC; there is no delete control. */
+   Writes use audited RPCs, never raw table mutations. */
 (function () {
   var M = window.DashModel, I = window.DashI18n, DB = window.RigDb;
   if (!DB || !DB.configured()) return;
@@ -66,17 +66,23 @@
   function panelSpec(panel) {
     var p = panel.split(":");
     var rig = function () { return { rig: window.RigApp.getData().rigs[+p[1]].id }; };
-    var eq = function () { return { eq: window.RigApp.getData().equipment[+p[1]].id }; };
+    var item = M.equipmentFor(window.RigApp.getData(), panel);
+    var eq = function () { return { eq: item.id }; };
     if (p[0] === "rig-location" || p[0] === "rig-status" || p[0] === "rig-type")
       return { table: "rigs", base: { id: window.RigApp.getData().rigs[+p[1]].id }, single: true };
     if (p[0] === "rig" && p.length === 2) return { table: "rigs", base: { id: window.RigApp.getData().rigs[+p[1]].id }, single: true };
     if (p[0] === "rig-onboard" || p[0] === "rig-offrig") return { table: "crew", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
     if (p[0] === "rig-mr") return { table: "mr", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
     if (p[0] === "rig-equipment") return { table: "equipment", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
-    if (p[0] === "eqbm") return { table: "manuals", base: Object.assign(eq(), { kind: M.MANUAL_KIND[p[2]] }), rows: M.panelRecords(window.RigApp.getData(), panel) };
-    if (p[0] === "eqparts") return { table: "parts", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
-    if (p[0] === "eqsheets") return { table: "sheets", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
-    if (p[0] === "eqsched") return { table: "sched", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
+    if (item && p[0] === "eq") return { table: "equipment", base: { rig: item.rig }, rows: [item], editOnly: true };
+    if (item && p[0] === "eqbm") {
+      var base = eq(), kind = M.MANUAL_KIND[p[2]];
+      if (kind) base.kind = kind;
+      return { table: "manuals", base: base, rows: M.panelRecords(window.RigApp.getData(), panel) };
+    }
+    if (item && p[0] === "eqparts") return { table: "parts", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
+    if (item && p[0] === "eqsheets") return { table: "sheets", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
+    if (item && p[0] === "eqsched") return { table: "sched", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
     return null;
   }
 
@@ -98,7 +104,9 @@
     var inputs = {};
     SPECS[spec.table].forEach(function (f) {
       if (spec.base && Object.prototype.hasOwnProperty.call(spec.base, f.k) && f.k !== "id" && spec.table !== "rigs") return; // fixed parent link
-      card.appendChild(el("label", "edlabel", t(f.label)));
+      var label = el("label", "edlabel", t(f.label));
+      label.htmlFor = "edit-field-" + f.k;
+      card.appendChild(label);
       var inp;
       if (f.type === "select") {
         inp = el("select", "edin");
@@ -115,11 +123,14 @@
       }
       if (row && row[f.k] != null) inp.value = row[f.k];
       if (f.k === "id" && row) { inp.disabled = true; }
+      inp.id = label.htmlFor;
       inputs[f.k] = inp;
       card.appendChild(inp);
     });
-    card.appendChild(el("label", "edlabel", t("edit.reason")));
-    var reason = el("input", "edin"); reason.type = "text";
+    var reasonLabel = el("label", "edlabel", t("edit.reason"));
+    reasonLabel.htmlFor = "edit-reason";
+    card.appendChild(reasonLabel);
+    var reason = el("input", "edin"); reason.type = "text"; reason.id = "edit-reason";
     card.appendChild(reason);
     var msg = el("div", "edmsg", "");
     var row2 = el("div", "edrow");
@@ -162,6 +173,48 @@
     openForm = card;
   }
 
+  function rowName(row) { return row.name || row.title || row.part || row.task || row.item || row.date || row.id; }
+
+  function confirmDelete(spec, row) {
+    if (!client || !isEditor || !row.id || spec.table === "rigs") return;
+    closeForm();
+    var card = el("div", "edform");
+    card.appendChild(el("h3", "", t("edit.delete") + " · " + rowName(row)));
+    card.appendChild(el("p", "meta", t("edit.deleteConfirm")));
+    var label = el("label", "edlabel", t("edit.reason"));
+    label.htmlFor = "delete-reason";
+    card.appendChild(label);
+    var reason = el("input", "edin"); reason.type = "text"; reason.id = label.htmlFor;
+    card.appendChild(reason);
+    var msg = el("div", "edmsg"); msg.setAttribute("role", "status");
+    var actions = el("div", "edrow");
+    var remove = el("button", "chip danger", t("edit.delete")); remove.type = "button";
+    var cancel = el("button", "chip", t("edit.cancel")); cancel.type = "button";
+    cancel.addEventListener("click", closeForm);
+    remove.addEventListener("click", function () {
+      var version = mountVersion, saveClient = client;
+      remove.disabled = cancel.disabled = true;
+      DB.deleteRow(saveClient, spec.table, row.id, reason.value.trim()).then(function () {
+        if (version !== mountVersion) return;
+        closeForm();
+        var status = document.getElementById("save-status");
+        status.textContent = t("edit.deleted");
+        return DB.fetchAll(saveClient).then(function (data) {
+          if (version === mountVersion) window.RigApp.setData(data);
+        }).catch(function () { status.textContent = t("edit.reloadAfterDelete"); });
+      }).catch(function (error) {
+        if (version !== mountVersion) return;
+        remove.disabled = cancel.disabled = false;
+        msg.textContent = t(error.code === "23503" ? "edit.deleteChildren" : "edit.deleteError");
+      });
+    });
+    actions.appendChild(remove); actions.appendChild(cancel);
+    card.appendChild(actions); card.appendChild(msg);
+    document.getElementById("dashboard-page").appendChild(card);
+    openForm = card;
+    cancel.focus();
+  }
+
   // Called by app.js after every main-panel render.
   function decorate(host, panel) {
     if (!client || !isEditor) return;
@@ -170,18 +223,24 @@
     var bar = el("div", "edbar");
     if (spec.single) {
       var current = window.RigApp.getData().rigs.filter(function (r) { return r.id === spec.base.id; })[0];
-      var b = el("button", "chip", t("edit.edit")); b.type = "button";
+      var b = el("button", "chip gold-action", t("edit.edit")); b.type = "button";
       b.addEventListener("click", function () { openEdit(spec, current); });
       bar.appendChild(b);
     } else {
-      var add = el("button", "chip", t("edit.add")); add.type = "button";
+      var add = el("button", "chip gold-action", t("edit.add")); add.type = "button";
       add.addEventListener("click", function () { openEdit(spec, null); });
-      bar.appendChild(add);
+      if (!spec.editOnly) bar.appendChild(add);
       (spec.rows || []).forEach(function (r) {
-        var eb = el("button", "chip", t("edit.edit") + " · " + (r.name || r.title || r.part || r.task || r.date || r.id));
+        var eb = el("button", "chip gold-action", t("edit.edit") + " · " + rowName(r));
         eb.type = "button";
         eb.addEventListener("click", function () { openEdit(spec, r); });
         bar.appendChild(eb);
+        if (r.id) {
+          var remove = el("button", "chip danger", t("edit.delete") + " · " + rowName(r));
+          remove.type = "button";
+          remove.addEventListener("click", function () { confirmDelete(spec, r); });
+          bar.appendChild(remove);
+        }
       });
     }
     host.insertBefore(bar, host.firstChild);
@@ -196,7 +255,7 @@
     },
     decorateRigCard: function (card, rig) {
       if (!client || !isEditor) return;
-      var edit = el("button", "chip rig-card-edit", t("edit.edit"));
+      var edit = el("button", "chip gold-action rig-card-edit", t("edit.edit"));
       edit.type = "button";
       edit.setAttribute("aria-label", t("edit.edit") + " " + rig.id);
       edit.addEventListener("click", function () { openEdit({ table: "rigs", base: { id: rig.id }, single: true }, rig); });

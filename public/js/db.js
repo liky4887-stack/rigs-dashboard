@@ -70,9 +70,7 @@
 
   // Add or edit one row through the save_record RPC: the record write and its
   // audited reason are ONE transaction server-side, and the audit actor comes
-  // from the login token, never from the client. Deletes do not exist here by
-  // design (owner: records are corrected, never removed; the schema has no
-  // delete policy for any app role).
+  // from the login token, never from the client.
   function saveRow(client, table, row, meta) {
     meta = meta || {};
     return client.rpc("save_record", {
@@ -86,6 +84,12 @@
     });
   }
 
+  function deleteRow(client, table, id, reason) {
+    return client.rpc("delete_record", { p_table: table, p_id: id, p_reason: reason || null }).then(function (res) {
+      if (res.error) throw res.error;
+    });
+  }
+
   function stripKeys(row) {
     var out = {};
     Object.keys(row).forEach(function (k) {
@@ -95,5 +99,5 @@
     return out;
   }
 
-  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, fetchAll: fetchAll, saveRow: saveRow };
+  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow };
 });

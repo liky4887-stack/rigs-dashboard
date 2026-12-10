@@ -23,18 +23,20 @@ its own repo, nothing shared between the two.
 2. Run `supabase/schema.sql` once in that project's SQL Editor (safe to re-run).
    It creates the tables (all content columns nullable, so records fill in stages),
    seeds the 12 empty rig shells, sets row-level security (reads need an approved
-   role; writes need the editor role; deletes are impossible for app roles), and
+   role; writes need the editor role), and
    adds a change log with an audit trigger. Follow its header to create the
    responsible person's login and add them to `rig_editors`.
-3. Paste the project's URL and anon key into `public/js/config.js`. Empty values
+3. Apply `supabase/migrations/20261211_delete_section_entries.sql` for audited section-entry deletion.
+4. Paste the project's URL and anon key into `public/js/config.js`. Empty values
    keep the dashboard closed. supabase-js is vendored in
    `public/js/vendor/` and only downloaded by the browser when a config exists.
 
 Access model: anonymous visitors and signed-in accounts with no approved role read
 nothing; `rig_viewers` is a separately granted read-only role; `rig_editors` add and
-edit. There is no delete for app roles (grant-level revoke + no delete policy);
-project administrators bypass RLS by Postgres design, which is the owner's own
-admin access, not an app path.
+edit. Editors can delete an individual section entry only through the audited
+`delete_record` function, after confirmation. There is no raw table DELETE access,
+rig deletion, or cascade to linked records. Project administrators bypass RLS by
+Postgres design, which is admin access, not an app path.
 
 Sign in at `/`. The default form takes the shared editing team's password only;
 owners can switch to the existing email/password form on the same page. Sign-in

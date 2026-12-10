@@ -53,64 +53,34 @@
     nav.appendChild(el("h2", "fleet-focus-title", rig.id));
     nav.appendChild(el("p", "meta", (rig.status == null ? t("p.unset") : t("status." + rig.status)) + " · " + (rig.type == null ? t("p.unset") : t("type." + rig.type)) + " · " + show(rig.location)));
     var list = el("div", "fleet-branch-list");
-    function branch(id, label) {
-      var open = !!rigOpen[id];
-      var b = el("button", "chip fleet-rig fleet-branch" + (open ? " on" : ""), label);
-      b.type = "button";
-      b.dataset.node = id;
-      b.setAttribute("aria-expanded", String(open));
-      b.addEventListener("click", function () {
-        rigOpen[id] = !rigOpen[id]; render();
-        host.querySelector('[data-node="' + id + '"]').focus({ preventScroll: true });
+    var rigTree = M.treeFor(DATA)[0].children[i];
+    function renderBranch(nodes, parent) {
+      nodes.forEach(function (n) {
+        var open = !!rigOpen[n.id];
+        var label = n.raw || t(n.label);
+        var chip = el("button", "chip fleet-rig" + (n.children ? " fleet-branch" : "") + (current === n.id ? " on" : ""), label);
+        chip.type = "button";
+        chip.dataset.node = n.id;
+        if (n.children) chip.setAttribute("aria-expanded", String(open));
+        var count = M.countFor(DATA, n.id);
+        if (count) chip.appendChild(el("span", "tcount", String(count)));
+        chip.addEventListener("click", function () {
+          if (n.children) rigOpen[n.id] = !open;
+          current = n.id;
+          render();
+          var focused = host.querySelector('[data-node="' + n.id + '"]');
+          if (focused) focused.focus({ preventScroll: true });
+        });
+        parent.appendChild(chip);
+        if (open && n.children) {
+          var sub = el("div", "fleet-branch-sub");
+          if (n.id === "rig-equipment:" + i && !count) sub.appendChild(el("p", "meta", t("p.equipmentUnverified")));
+          renderBranch(n.children, sub);
+          parent.appendChild(sub);
+        }
       });
-      return b;
     }
-    function leaf(id, label) {
-      var b = el("button", "chip fleet-rig" + (current === id ? " on" : ""), label);
-      b.type = "button";
-      b.dataset.node = id;
-      var count = M.countFor(DATA, id);
-      if (count) b.appendChild(el("span", "tcount", String(count)));
-      b.addEventListener("click", function () {
-        current = id; render();
-        host.querySelector('[data-node="' + id + '"]').focus({ preventScroll: true });
-      });
-      return b;
-    }
-    function sub() { return el("div", "fleet-branch-sub"); }
-    list.appendChild(branch("rig-equipment:" + i, t("tree.equipment")));
-    if (rigOpen["rig-equipment:" + i]) {
-      var es = sub();
-      es.appendChild(el("p", "meta", t("p.equipmentUnverified")));
-      es.appendChild(branch("rqbm:" + i, t("tree.eqbm")));
-      es.appendChild(leaf("rqparts:" + i, t("tree.eqparts")));
-      es.appendChild(branch("rqpms:" + i, t("tree.eqpms")));
-      list.appendChild(es);
-      if (rigOpen["rqbm:" + i]) {
-        var bs = sub();
-        bs.appendChild(leaf("rqbm:" + i + ":service", t("tree.mservice")));
-        bs.appendChild(leaf("rqbm:" + i + ":parts", t("tree.mparts")));
-        bs.appendChild(leaf("rqbm:" + i + ":operation", t("tree.moperation")));
-        list.appendChild(bs);
-      }
-      if (rigOpen["rqpms:" + i]) {
-        var ps = sub();
-        ps.appendChild(leaf("rqsheets:" + i, t("tree.eqsheets")));
-        ps.appendChild(leaf("rqsched:" + i, t("tree.eqsched")));
-        list.appendChild(ps);
-      }
-    }
-    list.appendChild(branch("rig-crew:" + i, t("tree.crew")));
-    if (rigOpen["rig-crew:" + i]) {
-      var cs = sub();
-      cs.appendChild(leaf("rig-onboard:" + i, t("tree.onboard")));
-      cs.appendChild(leaf("rig-offrig:" + i, t("tree.offrig")));
-      list.appendChild(cs);
-    }
-    list.appendChild(leaf("rig-location:" + i, t("tree.location")));
-    list.appendChild(leaf("rig-status:" + i, t("tree.status")));
-    list.appendChild(leaf("rig-type:" + i, t("tree.type")));
-    list.appendChild(leaf("rig-mr:" + i, t("tree.mr")));
+    renderBranch(rigTree.children, list);
     nav.appendChild(list);
     host.appendChild(nav);
     updateCue();
@@ -170,7 +140,7 @@
           // the +/− badge toggles; the node body only reveals (his "touch and they appear")
           if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
           if (!expanded[n.id]) expanded[n.id] = true;
-          if (n.id === "root" || n.id.split(":")[0] === "rig" || n.id.split(":")[0] === "rig-equipment") {
+          if (n.id === "root" || /^(rig|rig-equipment|eq|eqbm|eqpms):/.test(n.id)) {
             current = n.id;
             render();
             return;
@@ -309,10 +279,11 @@
       if (p[0] === "rqbm" && p[2]) return base + t("tree.m" + p[2]);
       return base + t("tree." + RQ_LABEL[p[0]]);
     }
-    if (p.length > 1 && DATA.equipment[+p[1]]) {
-      var name = DATA.equipment[+p[1]].name;
-      if (p[0] === "eqbm") return name + " - " + t("tree.m" + p[2]);
-      return name + " - " + t("tree." + p[0]);
+    var eq = M.equipmentFor(DATA, id);
+    if (eq) {
+      if (p[0] === "eq") return eq.name;
+      if (p[0] === "eqbm" && M.MANUAL_KIND[p[2]]) return eq.name + " · " + t("tree.m" + p[2]);
+      return eq.name + " · " + t("tree." + p[0]);
     }
     return t("tree." + id);
   }
@@ -331,6 +302,11 @@
       if (count) p.appendChild(head(rig.id + " · " + t("tree.equipment"), count, t("p.count.rows")));
       else p.appendChild(el("h2", "", rig.id + " · " + t("tree.equipment")));
       p.appendChild(el("p", "meta", t(count ? "p.equipmentSelect" : "p.equipmentUnverified")));
+    }
+    else if (key[0] === "eq" || key[0] === "eqpms") {
+      p = el("div");
+      p.appendChild(el("h2", "", leafTitle(current)));
+      p.appendChild(el("p", "meta", t("p.equipmentCategory")));
     }
     else if (key[0] === "rig-onboard" || key[0] === "rig-offrig") {
       p = panelTable(current, DATA.rigs[+key[1]].id + " \u00b7 " + t("tree." + key[0].slice(4)), t("p.count.people"));
@@ -352,6 +328,10 @@
       p = el("div");
       p.appendChild(el("h2", "", leafTitle(current)));
       p.appendChild(el("p", "meta", t("p.equipmentUnverified")));
+      var openEquipment = el("button", "chip", t("p.openEquipment"));
+      openEquipment.type = "button";
+      openEquipment.addEventListener("click", function () { current = "rig-equipment:" + key[1]; render(); });
+      p.appendChild(openEquipment);
     }
     else if (current === "onboard") p = panelOnboard();
     else if (current === "location") p = panelGroupList("location", t("tree.location"), null);
@@ -381,7 +361,13 @@
   }
 
   window.RigApp = {
-    setData: function (d) { DATA = d; render(); },
+    setData: function (d) {
+      if (DATA && M.equipmentFor(DATA, current) && !M.equipmentFor(d, current)) {
+        current = focusRig >= 0 ? "rig-equipment:" + focusRig : "root";
+      }
+      DATA = d;
+      render();
+    },
     clear: function () { DATA = null; current = "root"; focusRig = -1; rigOpen = {}; expanded = {}; },
     getData: function () { return DATA; },
     render: render

@@ -212,3 +212,10 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 
 .rig-card-edit { margin-block-start: 8px; }
 .save-status:not(:empty) { margin-block: 8px; }
+
+.fleet-branch-sub > .fleet-branch-sub { grid-column: 1 / -1; }
+
+.chip.gold-action { color: #17130d; background: #efb455; border-color: #efb455; }
+.chip.gold-action:hover { background: #ffca76; }
+.chip.danger { color: #ffb9b9; border-color: #bb5d5d; }
+.chip.danger:hover { background: #542d34; }

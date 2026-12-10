@@ -196,6 +196,67 @@ r = await db.query(`select count(*)::int n from public.change_log`);
 check("rig_viewers role cannot read the change log", r.rows[0].n === 0, "saw " + r.rows[0].n);
 await reset();
 
+// Exercise the audited RPC in each section of each of the twelve rigs. All
+// fixtures are isolated here; ordinary direct DELETE stays blocked.
+const deleteMigration = readFileSync("supabase/migrations/20261211_delete_section_entries.sql", "utf8");
+await db.exec(deleteMigration);
+await db.exec(deleteMigration);
+const add = async (section, payload, id=null) => (await db.query(
+  `select public.save_record($1,$2,$3,'isolated-check') as row`, [section, JSON.stringify(payload), id])).rows[0].row;
+const remove = (section, id, reason="isolated-check") => db.query(`select public.delete_record($1,$2,$3)`, [section, id, reason]);
+const assertCode = async (label, fn, code) => {
+  try { await fn(); check(label, false); } catch (e) { check(label, e.code === code, e.code); }
+};
+const unused = "99999999-9999-4999-9999-999999999999";
+await asRole("anon", null);
+await assertCode("anon cannot use delete RPC", () => remove("parts", unused), "42501");
+await reset();
+await asRole("authenticated", READER);
+await assertCode("viewer cannot use delete RPC", () => remove("parts", unused), "42501");
+await reset();
+await asRole("authenticated", VIEWER);
+await assertCode("authenticated account with no role cannot use delete RPC", () => remove("parts", unused), "42501");
+await reset();
+await asRole("authenticated", EDITOR);
+for (const protectedTable of ["rigs", "rig_editors", "rig_viewers", "change_log", "auth.users"]) {
+  await assertCode("editor cannot delete " + protectedTable, () => remove(protectedTable, unused), "22023");
+}
+const testRigs = (await db.query(`select id from public.rigs`)).rows;
+for (const {id: rig} of testRigs) {
+  const equipment = await add("equipment", {rig, name:"test equipment"});
+  const categories = [
+    ["manuals", {eq:equipment.id, kind:"Service", title:"service"}, "title"],
+    ["manuals", {eq:equipment.id, kind:"Parts", title:"parts book"}, "title"],
+    ["manuals", {eq:equipment.id, kind:"Operation", title:"operation"}, "title"],
+    ["parts", {eq:equipment.id, part:"spare", qty:1}, "part"],
+    ["sheets", {eq:equipment.id, title:"sheet"}, "title"],
+    ["sched", {eq:equipment.id, task:"schedule", interval_hours:48}, "task"],
+    ["crew", {rig, name:"crew", status:"On board"}, "name"],
+    ["crew", {rig, name:"crew off", status:"Off rig"}, "name"],
+    ["mr", {rig, item:"repair"}, "item"]
+  ];
+  for (const [table, payload, field] of categories) {
+    const created = await add(table, payload);
+    if (table === "manuals" && payload.kind === "Service") {
+      await assertCode(rig + " no cascade", () => remove("equipment", equipment.id), "23503");
+    }
+    const updated = await add(table, {...payload, [field]:"updated fixture"}, created.id);
+    const stored = (await db.query(`select * from public.${table} where id=$1`, [created.id])).rows[0];
+    const correctParent = payload.eq ? stored.eq === equipment.id : stored.rig === rig;
+    await remove(table, created.id);
+    const audit = (await db.query(`select action, actor from public.change_log where record_id=$1`, [created.id])).rows;
+    const remaining = (await db.query(`select count(*)::int n from public.${table} where id=$1`, [created.id])).rows[0].n;
+    check(rig + " add/edit/delete " + table + (payload.kind ? " " + payload.kind : ""),
+      updated.id === created.id && stored[field] === "updated fixture" && correctParent && !remaining &&
+      ["insert","update","delete"].every(a => audit.some(x => x.action === a && x.actor === EDITOR.email)));
+  }
+  const renamed = await add("equipment", {rig, name:"updated equipment"}, equipment.id);
+  await remove("equipment", equipment.id);
+  check(rig + " add/edit/delete equipment", renamed.id === equipment.id && renamed.name === "updated equipment" &&
+    (await db.query(`select count(*)::int n from public.equipment where id=$1`, [equipment.id])).rows[0].n === 0);
+}
+await reset();
+
 // 7. Re-running the file over a populated, dedicated database changes nothing:
 //    existing records keep their values and unrelated objects are untouched.
 await db.exec(`create table public.unrelated_owner_table (id int primary key, note text);

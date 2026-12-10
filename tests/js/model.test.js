@@ -144,7 +144,7 @@ test("all 12 rigs open independently without attaching shared sample equipment t
   }
   const scoped = { ...DATA, equipment: DATA.equipment.map((e, i) => i ? e : { ...e, rig: DATA.rigs[11].id }) };
   const scopedDiagram = M.layout({ root: true, "rig:11": true, "rig-equipment:11": true }, M.DG, M.treeFor(scoped));
-  assert.ok(scopedDiagram.paths.some(e => e.from === "rig-equipment:11" && e.to === "eq:0:rig-11"));
+  assert.ok(scopedDiagram.paths.some(e => e.from === "rig-equipment:11" && e.to === "eq:" + scoped.equipment[0].id + ":rig-11"));
   assert.strictEqual(M.countFor(scoped, "rig-equipment:11"), 1);
   assert.strictEqual(M.countFor(scoped, "rig-equipment:0"), 0);
 });

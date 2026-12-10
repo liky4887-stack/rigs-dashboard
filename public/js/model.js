@@ -11,7 +11,8 @@
   // maintenance sheets and the preventative maintenance schedule. Full phrases, never
   // "PMS". Equipment nodes carry raw data names (stored values stay as entered).
   function treeFor(data) {
-    function equipmentNode(e, i, scope) {
+    function equipmentNode(e, scope) {
+      var i = e.id;
       var suffix = scope ? ":" + scope : "";
       return { id: "eq:" + i + suffix, raw: e.name, children: [
         { id: "eqbm:" + i + suffix, label: "tree.eqbm", children: [
@@ -28,8 +29,8 @@
     }
     var rigKids = data.rigs.map(function (rig, i) {
       var mine = [];
-      data.equipment.forEach(function (e, j) {
-        if (e.rig === rig.id) mine.push(equipmentNode(e, j, "rig-" + i));
+      data.equipment.forEach(function (e) {
+        if (e.rig === rig.id) mine.push(equipmentNode(e, "rig-" + i));
       });
       var equipment = { id: "rig-equipment:" + i, label: "tree.equipment" };
       if (mine.length) equipment.children = mine;
@@ -143,22 +144,31 @@
   function crewOn(crew) { return crew.filter(function (c) { return c.status === "On board"; }); }
   function crewOff(crew) { return crew.filter(function (c) { return c.status === "Off rig"; }); }
 
-  // Equipment node ids are "kind:itemIndex" or "eqbm:itemIndex:kind".
+  // Equipment node IDs use database IDs so a refresh or row reorder cannot
+  // move a selected category to a different piece of equipment.
   var MANUAL_KIND = { service: "Service", parts: "Parts", operation: "Operation" };
 
-  function eqId(data, i) { return data.equipment[+i].id; }
+  function equipmentFor(data, panel) {
+    var segments = panel.split(":");
+    if (!/^(eq|eqbm|eqparts|eqpms|eqsheets|eqsched)$/.test(segments[0])) return null;
+    var id = segments[1];
+    // Numeric positions are accepted for legacy pure-model callers only; UI IDs
+    // always use actual equipment IDs (UUIDs in the database).
+    return data.equipment.find(function (e) { return e.id === id; }) || (/^\d+$/.test(id) ? data.equipment[+id] : null);
+  }
 
   // The raw records behind a panel (ids included), so the edit surface can open
   // the exact row being viewed. panelRows renders the same records.
   function panelRecords(data, panel) {
     var p = panel.split(":");
-    if (p[0] === "eqbm") {
+    var eq = equipmentFor(data, panel);
+    if (eq && p[0] === "eqbm") {
       var kind = MANUAL_KIND[p[2]];
-      return data.manuals.filter(function (m) { return m.eq === eqId(data, p[1]) && m.kind === kind; });
+      return data.manuals.filter(function (m) { return m.eq === eq.id && (!kind || m.kind === kind); });
     }
-    if (p[0] === "eqparts") return data.parts.filter(function (x) { return x.eq === eqId(data, p[1]); });
-    if (p[0] === "eqsheets") return data.sheets.filter(function (x) { return x.eq === eqId(data, p[1]); });
-    if (p[0] === "eqsched") return data.sched.filter(function (x) { return x.eq === eqId(data, p[1]); });
+    if (eq && p[0] === "eqparts") return data.parts.filter(function (x) { return x.eq === eq.id; });
+    if (eq && p[0] === "eqsheets") return data.sheets.filter(function (x) { return x.eq === eq.id; });
+    if (eq && p[0] === "eqsched") return data.sched.filter(function (x) { return x.eq === eq.id; });
     if (p[0] === "rig-onboard" || p[0] === "rig-offrig") {
       var want = p[0] === "rig-onboard" ? "On board" : "Off rig";
       return data.crew.filter(function (c) { return c.rig === data.rigs[+p[1]].id && c.status === want; });
@@ -173,14 +183,14 @@
   function panelRows(data, panel, t) {
     var p = panel.split(":");
     if (p[0] === "eqbm") {
-      return panelRecords(data, panel).map(function (m) { return [m.title, m.rev, m.updated]; });
+      return panelRecords(data, panel).map(function (m) { return MANUAL_KIND[p[2]] ? [m.title, m.rev, m.updated] : [t("kind." + m.kind), m.title, m.rev, m.updated]; });
     }
-    if (p[0] === "eqparts") return data.parts.filter(function (x) { return x.eq === eqId(data, p[1]); })
-      .map(function (x) { return [x.part, String(x.qty)]; });
-    if (p[0] === "eqsheets") return data.sheets.filter(function (x) { return x.eq === eqId(data, p[1]); })
+    if (p[0] === "eqparts") return panelRecords(data, panel)
+      .map(function (x) { return [x.part, x.qty == null ? "" : String(x.qty)]; });
+    if (p[0] === "eqsheets") return panelRecords(data, panel)
       .map(function (x) { return [x.title, x.rev, x.updated]; });
-    if (p[0] === "eqsched") return data.sched.filter(function (x) { return x.eq === eqId(data, p[1]); })
-      .map(function (x) { return [x.task, x.interval + " " + t("f.hours"), x.last, x.next]; });
+    if (p[0] === "eqsched") return panelRecords(data, panel)
+      .map(function (x) { return [x.task, x.interval == null ? "" : x.interval + " " + t("f.hours"), x.last, x.next]; });
     if (p[0] === "rig-onboard" || p[0] === "rig-offrig") {
       var want = p[0] === "rig-onboard" ? "On board" : "Off rig";
       return data.crew.filter(function (c) { return c.rig === data.rigs[+p[1]].id && c.status === want; })
@@ -195,7 +205,10 @@
 
   function panelHead(panel, t) {
     var p = panel.split(":");
-    if (p[0] === "eqbm" || p[0] === "eqsheets") return [t("f.title"), t("f.rev"), t("f.updated")];
+    if (p[0] === "eqbm" || p[0] === "eqsheets") {
+      var headings = [t("f.title"), t("f.rev"), t("f.updated")];
+      return p[0] === "eqbm" && !MANUAL_KIND[p[2]] ? [t("tree.eqbm")].concat(headings) : headings;
+    }
     if (p[0] === "eqparts") return [t("f.part"), t("f.qty")];
     if (p[0] === "eqsched") return [t("f.task"), t("f.interval"), t("f.last"), t("f.next")];
     if (p[0] === "rig-onboard" || p[0] === "rig-offrig") return [t("f.name"), t("f.position")];
@@ -234,15 +247,16 @@
       var rv = p[0] === "rig-location" ? data.rigs[+p[1]].location : p[0] === "rig-status" ? data.rigs[+p[1]].status : data.rigs[+p[1]].type;
       return rv == null ? 0 : 1;
     }
-    if (p.length > 1 && data.equipment[+p[1]]) {
-      var id = data.equipment[+p[1]].id;
+    var eq = equipmentFor(data, panel);
+    if (eq) {
+      var id = eq.id;
       var man = data.manuals.filter(function (m) { return m.eq === id; });
       var sheets = data.sheets.filter(function (s) { return s.eq === id; });
       var sched = data.sched.filter(function (s) { return s.eq === id; });
       var parts = data.parts.filter(function (x) { return x.eq === id; });
       if (p[0] === "eq") return man.length + parts.length + sheets.length + sched.length;
       if (p[0] === "eqbm") {
-        if (p[2]) return man.filter(function (m) { return m.kind === MANUAL_KIND[p[2]]; }).length;
+        if (MANUAL_KIND[p[2]]) return man.filter(function (m) { return m.kind === MANUAL_KIND[p[2]]; }).length;
         return man.length;
       }
       if (p[0] === "eqparts") return parts.length;
@@ -253,5 +267,5 @@
     return 0;
   }
 
-  return { treeFor: treeFor, leaves: leaves, groupBy: groupBy, panelRecords: panelRecords, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
+  return { treeFor: treeFor, equipmentFor: equipmentFor, leaves: leaves, groupBy: groupBy, panelRecords: panelRecords, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
 });
