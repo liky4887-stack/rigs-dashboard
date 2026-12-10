@@ -63,8 +63,10 @@
         selected.removeAttribute("aria-current");
       }
       selected = chip;
-      selected.classList.add("on");
-      selected.setAttribute("aria-current", "true");
+      if (selected) {
+        selected.classList.add("on");
+        selected.setAttribute("aria-current", "true");
+      }
       if (current !== node.id) {
         current = node.id;
         renderMain();
@@ -99,20 +101,26 @@
             if (node.id === "rig-equipment:" + i && !count) sub.appendChild(el("p", "meta", t("p.equipmentUnverified")));
             appendBranches(node.children, sub);
           }
-          chip.after(sub);
+          if (!sub.parentNode) chip.after(sub);
+          sub.hidden = false;
           chip.setAttribute("aria-expanded", "true");
         }
         chip.setAttribute("aria-expanded", "false");
         if (rigOpen[node.id]) expand();
         chip.addEventListener("click", function () {
           if (rigOpen[node.id]) {
+            // Closing navigation is not a request to open its parent list.
+            // Keep an unrelated panel; if it belonged to the collapsed branch,
+            // return to the small rig overview instead of drawing every edit row.
+            var hidCurrent = current === node.id || (selected && sub && sub.contains(selected));
             rigOpen[node.id] = false;
-            if (sub) sub.remove();
+            if (sub) sub.hidden = true;
             chip.setAttribute("aria-expanded", "false");
-          } else {
-            rigOpen[node.id] = true;
-            expand();
+            if (hidCurrent) selectNode(null, rigTree);
+            return;
           }
+          rigOpen[node.id] = true;
+          expand();
           selectNode(chip, node);
         });
       });

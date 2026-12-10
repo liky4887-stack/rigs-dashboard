@@ -247,3 +247,14 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
   white-space: normal;
   line-height: 1.45;
 }
+
+.fleet-branch-sub[hidden] { display: none; }
+@media (max-width: 700px) {
+  /* These panes change height on navigation. Keep the glass palette without
+     re-sampling a moving backdrop across the entire list on compact GPUs. */
+  #dgwrap, #dashboard-page #main {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(160deg, #25354c, #151e30 55%, #1b1928);
+  }
+}
