@@ -10,7 +10,12 @@
       { id: "equipment", label: "tree.equipment", children: [
         { id: "books", label: "tree.books" },
         { id: "parts", label: "tree.parts" },
-        { id: "pms", label: "tree.pms" }
+        { id: "pms", label: "tree.pms" },
+        { id: "manuals", label: "tree.manuals", children: [
+          { id: "mservice", label: "tree.mservice" },
+          { id: "mparts", label: "tree.mparts" },
+          { id: "moperation", label: "tree.moperation" }
+        ] }
       ] },
       { id: "crew", label: "tree.crew", children: [
         { id: "onboard", label: "tree.onboard" },
@@ -47,7 +52,10 @@
   function crewOff(crew) { return crew.filter(function (c) { return c.status === "Off rig"; }); }
 
   // Row models per panel. Every row is an array of plain strings the renderer prints as-is.
+  var MANUAL_KIND = { mservice: "Service", mparts: "Parts", moperation: "Operation" };
+
   function panelRows(data, panel, t) {
+    if (MANUAL_KIND[panel]) return data.manuals.filter(function (m) { return m.kind === MANUAL_KIND[panel]; }).map(function (m) { return [m.rig, m.title, m.rev, m.updated]; });
     if (panel === "books") return data.books.map(function (b) { return [b.rig, b.title, b.rev, b.updated]; });
     if (panel === "parts") return data.parts.map(function (p) { return [p.rig, p.part, String(p.qty)]; });
     if (panel === "pms") return data.pms.map(function (p) { return [p.rig, p.rule, p.interval + " " + t("f.hours"), p.last, p.next]; });
@@ -57,6 +65,7 @@
   }
 
   function panelHead(panel, t) {
+    if (MANUAL_KIND[panel]) return [t("f.rig"), t("f.title"), t("f.rev"), t("f.updated")];
     if (panel === "books") return [t("f.rig"), t("f.title"), t("f.rev"), t("f.updated")];
     if (panel === "parts") return [t("f.rig"), t("f.part"), t("f.qty")];
     if (panel === "pms") return [t("f.rig"), t("f.rule"), t("f.interval"), t("f.last"), t("f.next")];
@@ -67,10 +76,12 @@
 
   function countFor(data, panel) {
     if (panel === "root") return data.rigs.length;
-    if (panel === "equipment") return data.books.length + data.parts.length + data.pms.length;
+    if (panel === "equipment") return data.books.length + data.parts.length + data.pms.length + data.manuals.length;
     if (panel === "crew") return data.crew.length;
     if (panel === "onboard") return crewOn(data.crew).length;
     if (panel === "offrig") return crewOff(data.crew).length;
+    if (panel === "manuals") return data.manuals.length;
+    if (MANUAL_KIND[panel]) return data.manuals.filter(function (m) { return m.kind === MANUAL_KIND[panel]; }).length;
     if (panel === "books") return data.books.length;
     if (panel === "parts") return data.parts.length;
     if (panel === "pms") return data.pms.length;
@@ -81,5 +92,5 @@
     return 0;
   }
 
-  return { TREE: TREE, leaves: leaves, groupBy: groupBy, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor };
+  return { TREE: TREE, leaves: leaves, groupBy: groupBy, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND };
 });

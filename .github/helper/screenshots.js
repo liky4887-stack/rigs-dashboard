@@ -10,11 +10,12 @@ const debug = [];
 
 const CHECKS = {
   root: [/RD-1/, /RD-12/],
-  equipment: [/دليل تشغيل|Rig operating|دليل/],
-  crew: [/على متن الحفار|On board/],
   books: [/دليل تشغيل الحفار/],
   parts: [/فلتر هيدروليكي|RD-/],
   pms: [/مضخة الطين|الدافعة|الونش|مولد/],
+  mservice: [/دليل صيانة/],
+  mparts: [/كتالوج قطع|قائمة القطع/],
+  moperation: [/دليل تشغيل الحفار|إجراءات التشغيل/],
   onboard: [/أحمد المبروك/],
   offrig: [/علي القمودي|خارج الحفار|Off rig/],
   location: [/North Field|West Desert/],
@@ -22,7 +23,9 @@ const CHECKS = {
   type: [/بري|Land/],
   mr: [/إصلاح مضخة|MR|سجل/]
 };
-const NODES = ["root", "equipment", "crew", "books", "parts", "pms", "onboard", "offrig", "location", "status", "type", "mr"];
+const NODES = ["root", "books", "parts", "pms", "mservice", "mparts", "moperation", "onboard", "offrig", "location", "status", "type", "mr"];
+// Branches start collapsed (his 2026-12-10 voice note). Expand everything, proving both states.
+const BRANCHES = ["equipment", "manuals", "crew"];
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
@@ -44,6 +47,31 @@ const NODES = ["root", "equipment", "crew", "books", "parts", "pms", "onboard", 
     if (!fontOk) throw new Error("Readex Pro did not load (woff2 path or @font-face broken)");
     for (const langRound of ["ar", "en"]) {
       if (langRound === "en") { await page.click("#langbtn"); await sleep(400); }
+      // collapsed by default: no leaf button is in the DOM before its branch is pressed
+      if (langRound === "ar") {
+        const hidden = await page.evaluate(() => !document.querySelector('.tbtn[data-node="books"]') && !document.querySelector('.tbtn[data-node="onboard"]'));
+        debug.push("collapsed by default " + hidden);
+        if (!hidden) throw new Error("tree leaves are visible before any branch is pressed");
+        await page.screenshot({ path: OUT + "/tree-collapsed-ar.png" });
+      }
+      for (const br of BRANCHES) {
+        // idempotent: expand only when collapsed (state persists across the language switch)
+        const state = await page.evaluate((id) => {
+          const b = document.querySelector('.tbtn[data-node="' + id + '"]');
+          if (!b) return "missing";
+          const open = b.querySelector(".caret") && b.querySelector(".caret").textContent === "\u25BE";
+          if (!open) { b.click(); return "opened"; }
+          return "already";
+        }, br);
+        if (state === "missing") throw new Error("branch button missing: " + br);
+        await sleep(250);
+        if (langRound === "ar" && state === "opened") await page.screenshot({ path: OUT + "/expand-" + br + "-ar.png" });
+      }
+      if (langRound === "ar") {
+        const shown = await page.evaluate(() => !!document.querySelector('.tbtn[data-node="mservice"]') && !!document.querySelector('.tbtn[data-node="onboard"]'));
+        debug.push("branches expanded " + shown);
+        if (!shown) throw new Error("pressing a branch did not reveal its children");
+      }
       for (const node of NODES) {
         const ok = await page.evaluate((id) => {
           const b = document.querySelector('.tbtn[data-node="' + id + '"]');

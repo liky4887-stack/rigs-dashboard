@@ -4,13 +4,27 @@ const M = require("../../public/js/model.js");
 const I = require("../../public/js/i18n.js");
 const DATA = require("../../public/js/demo.js");
 
-test("tree matches the owner's sketch order exactly", () => {
+test("tree matches the owner's sketches exactly (2026-12-03 page + 2026-12-10 sticky note)", () => {
   const root = M.TREE[0];
   assert.strictEqual(root.id, "root");
   assert.deepStrictEqual(root.children.map((n) => n.id), ["equipment", "crew", "location", "status", "type", "mr"]);
-  assert.deepStrictEqual(root.children[0].children.map((n) => n.id), ["books", "parts", "pms"]);
+  assert.deepStrictEqual(root.children[0].children.map((n) => n.id), ["books", "parts", "pms", "manuals"]);
+  assert.deepStrictEqual(root.children[0].children[3].children.map((n) => n.id), ["mservice", "mparts", "moperation"]);
   assert.deepStrictEqual(root.children[1].children.map((n) => n.id), ["onboard", "offrig"]);
-  assert.deepStrictEqual(M.leaves(), ["books", "parts", "pms", "onboard", "offrig", "location", "status", "type", "mr"]);
+  assert.deepStrictEqual(M.leaves(), ["books", "parts", "pms", "mservice", "mparts", "moperation", "onboard", "offrig", "location", "status", "type", "mr"]);
+});
+
+test("manuals demo data: every rig has one Service, one Parts and one Operation manual", () => {
+  assert.strictEqual(DATA.manuals.length, 36);
+  const kinds = new Set(["Service", "Parts", "Operation"]);
+  DATA.manuals.forEach((m) => assert.ok(kinds.has(m.kind), "bad kind " + m.kind));
+  for (const id of DATA.rigs.map((r) => r.id)) {
+    const mine = DATA.manuals.filter((m) => m.rig === id).map((m) => m.kind).sort();
+    assert.deepStrictEqual(mine, ["Operation", "Parts", "Service"], id);
+  }
+  assert.strictEqual(M.countFor(DATA, "manuals"), 36);
+  assert.strictEqual(M.countFor(DATA, "mservice"), 12);
+  assert.strictEqual(M.countFor(DATA, "equipment"), 36 + 36);
 });
 
 test("demo data: 12 rigs, every crew member has a home rig, split by status", () => {
@@ -39,7 +53,7 @@ test("counts: root=12, leaves match their datasets, groups cover all rigs", () =
 
 test("panel rows and heads align", () => {
   const t = (k) => I.t("en", k);
-  for (const p of ["books", "parts", "pms", "offrig", "mr"]) {
+  for (const p of ["books", "parts", "pms", "mservice", "mparts", "moperation", "offrig", "mr"]) {
     const rows = M.panelRows(DATA, p, t);
     assert.ok(rows.length > 0, p + " rows");
     const head = M.panelHead(p, t);

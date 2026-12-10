@@ -60,11 +60,31 @@
     });
   });
 
+  // The sticky-note sketch: equipment > Manuals > Service, Parts, Operation. One of each per rig.
+  var MANUALS = {
+    Service: ["دليل صيانة الحفار", "دليل صيانة الدافعة", "دليل صيانة الونش"],
+    Parts: ["كتالوج قطع الغيار", "قائمة القطع الاستهلاكية"],
+    Operation: ["دليل تشغيل الحفار", "إجراءات التشغيل القياسية"]
+  };
+  var manuals = [];
+  rigs.forEach(function (r, i) {
+    Object.keys(MANUALS).forEach(function (kind, k) {
+      var titles = MANUALS[kind];
+      manuals.push({
+        rig: r.id,
+        kind: kind,
+        title: titles[i % titles.length],
+        rev: "R" + ((i + k) % 5 + 1),
+        updated: "2026-" + (10 + ((i + k) % 3)) + "-" + String(((i + k * 7) % 27) + 1).padStart(2, "0")
+      });
+    });
+  });
+
   var MR_TEXT = ["إصلاح مضخة الطين 2", "استبدال سير الونش", "فحص الدافعة بعد تسرب", "تغيير محرك المولد الاحتياطي"];
   var mr = [];
   rigs.forEach(function (r, i) {
     mr.push({ date: "2026-12-0" + ((i % 9) + 1), rig: r.id, item: RULES[(i + 1) % 4], text: MR_TEXT[i % 4] });
   });
 
-  return { rigs: rigs, crew: crew, books: books, parts: parts, pms: pms, mr: mr };
+  return { rigs: rigs, crew: crew, books: books, parts: parts, pms: pms, manuals: manuals, mr: mr };
 });

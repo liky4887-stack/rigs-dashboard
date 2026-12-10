@@ -3,6 +3,9 @@
   var M = window.DashModel, I = window.DashI18n, DATA = window.DemoData;
   var lang = "ar";
   var current = "root";
+  // Branches start collapsed (his voice 2026-12-10: each unit on its own; the children
+  // appear when he presses the branch, not everything stuck together).
+  var expanded = {};
 
   function t(k) { return I.t(lang, k); }
   function el(tag, cls, txt) {
@@ -19,12 +22,14 @@
       var li = el("li", "tnode");
       var b = el("button", "tbtn" + (node.children ? " branch" : "") + (current === node.id ? " on" : ""));
       b.setAttribute("data-node", node.id);
-      b.appendChild(el("span", "", t(node.label)));
+      if (node.children) b.appendChild(el("span", "caret", expanded[node.id] ? "\u25BE" : "\u25B8"));
+      b.appendChild(el("span", "tlabel", t(node.label)));
       var c = M.countFor(DATA, node.id);
       b.appendChild(el("span", "tcount", String(c)));
-      b.addEventListener("click", function () { current = node.id; render(); });
+      if (node.children) b.addEventListener("click", function () { expanded[node.id] = !expanded[node.id]; renderTree(); });
+      else b.addEventListener("click", function () { current = node.id; render(); });
       li.appendChild(b);
-      if (node.children) {
+      if (node.children && expanded[node.id]) {
         var ul = el("ul");
         node.children.forEach(function (ch) { build(ch, ul); });
         li.appendChild(ul);
@@ -38,7 +43,7 @@
     var li = el("li", "tnode");
     var b = el("button", "tbtn" + (current === "root" ? " on" : ""));
     b.setAttribute("data-node", "root");
-    b.appendChild(el("span", "", t("tree.root")));
+    b.appendChild(el("span", "tlabel", t("tree.root")));
     b.appendChild(el("span", "tcount", String(M.countFor(DATA, "root"))));
     b.addEventListener("click", function () { current = "root"; render(); });
     li.appendChild(b);
@@ -162,28 +167,11 @@
     return w;
   }
 
-  function panelBranch(kids) {
-    var w = el("div");
-    kids.forEach(function (k) {
-      var gd = el("div", "group");
-      var h = el("h3");
-      h.appendChild(el("span", "", t("tree." + k)));
-      h.appendChild(el("span", "tcount", String(M.countFor(DATA, k))));
-      gd.appendChild(h);
-      if (k === "onboard") gd.appendChild(panelOnboardBody());
-      else gd.appendChild(table(M.panelHead(k, t), M.panelRows(DATA, k, t)));
-      w.appendChild(gd);
-    });
-    return w;
-  }
-
   function renderMain() {
     var host = document.getElementById("main");
     host.textContent = "";
     var p;
     if (current === "root") p = panelRoot();
-    else if (current === "equipment") p = panelBranch(["books", "parts", "pms"]);
-    else if (current === "crew") p = panelBranch(["onboard", "offrig"]);
     else if (current === "onboard") p = panelOnboard();
     else if (current === "location") p = panelGroupList("location", t("tree.location"), null);
     else if (current === "status") p = panelGroupList("status", t("tree.status"), "status.");

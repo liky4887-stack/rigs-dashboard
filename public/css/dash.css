@@ -86,10 +86,12 @@ body {
 .tree ul ul { margin-inline-start: 14px; padding-inline-start: 12px; border-inline-start: 1px solid var(--v-border); }
 .tnode { margin-block: 2px; }
 .tbtn {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 8px 12px; border: 0; border-radius: var(--v-radius); background: transparent;
   color: var(--v-text); font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: start;
 }
+.tbtn .tlabel { flex: 1; }
+.tbtn .caret { color: var(--v-muted); font-size: 11px; width: 14px; flex: none; }
 .tbtn:hover { background: var(--v-hover); }
 .tbtn.on { background: var(--v-accent-soft); color: var(--v-accent); }
 .tbtn.branch { color: var(--v-muted); }
