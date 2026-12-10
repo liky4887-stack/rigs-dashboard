@@ -38,6 +38,12 @@ edit. There is no delete for app roles (grant-level revoke + no delete policy);
 project administrators bypass RLS by Postgres design, which is the owner's own
 admin access, not an app path.
 
+Editing-team sign-in: `worker.html` is a password-only sign-in page for the shared
+editing account (no email field, no signup; the account address lives in
+`config.js` as `workerEmail` and is never rendered). A successful sign-in continues
+to `index.html`, where the `rig_editors` membership check turns on edit controls.
+Owner sign-in on `index.html` is unchanged.
+
 ## Run
 
 ```
