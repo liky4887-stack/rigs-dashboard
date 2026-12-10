@@ -3,54 +3,73 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.DashModel = factory();
 })(typeof self !== "undefined" ? self : this, function () {
-  // The owner's sketch (2026-12-03 photo), fixed order: equipment (Books, Parts, PMS),
-  // crew (on board, off rig), then Location, Status, Type, MR History.
-  var TREE = [
-    { id: "root", label: "tree.root", children: [
-      { id: "equipment", label: "tree.equipment", children: [
-        { id: "books", label: "tree.books" },
-        { id: "parts", label: "tree.parts" },
-        { id: "pms", label: "tree.pms" },
-        { id: "manuals", label: "tree.manuals", children: [
-          { id: "mservice", label: "tree.mservice" },
-          { id: "mparts", label: "tree.mparts" },
-          { id: "moperation", label: "tree.moperation" }
+  // The owner's sketch (2026-12-03 photo), fixed order: equipment, crew (on board,
+  // off rig), then Location, Status, Type, MR History. The Equipment subtree follows
+  // the revised hierarchy: each individual equipment appears directly, and each
+  // shows its books/manuals (Service, Parts, Operation per the sticky note), its spare
+  // parts in stock, and its preventative maintenance system, split into preventative
+  // maintenance sheets and the preventative maintenance schedule. Full phrases, never
+  // "PMS". Equipment nodes carry raw data names (stored values stay as entered).
+  function treeFor(data) {
+    var eqKids = data.equipment.map(function (e, i) {
+      return { id: "eq:" + i, raw: e.name, children: [
+        { id: "eqbm:" + i, label: "tree.eqbm", children: [
+          { id: "eqbm:" + i + ":service", label: "tree.mservice" },
+          { id: "eqbm:" + i + ":parts", label: "tree.mparts" },
+          { id: "eqbm:" + i + ":operation", label: "tree.moperation" }
+        ] },
+        { id: "eqparts:" + i, label: "tree.eqparts" },
+        { id: "eqpms:" + i, label: "tree.eqpms", children: [
+          { id: "eqsheets:" + i, label: "tree.eqsheets" },
+          { id: "eqsched:" + i, label: "tree.eqsched" }
         ] }
-      ] },
-      { id: "crew", label: "tree.crew", children: [
-        { id: "onboard", label: "tree.onboard" },
-        { id: "offrig", label: "tree.offrig" }
-      ] },
-      { id: "location", label: "tree.location" },
-      { id: "status", label: "tree.status" },
-      { id: "type", label: "tree.type" },
-      { id: "mr", label: "tree.mr" }
-    ] }
-  ];
+      ] };
+    });
+    return [
+      { id: "root", label: "tree.root", children: [
+        { id: "equipment", label: "tree.equipment", children: eqKids },
+        { id: "crew", label: "tree.crew", children: [
+          { id: "onboard", label: "tree.onboard" },
+          { id: "offrig", label: "tree.offrig" }
+        ] },
+        { id: "location", label: "tree.location" },
+        { id: "status", label: "tree.status" },
+        { id: "type", label: "tree.type" },
+        { id: "mr", label: "tree.mr" }
+      ] }
+    ];
+  }
 
-  function leaves() {
+  function leaves(tree) {
     var out = [];
     (function walk(n) {
       if (n.children) n.children.forEach(walk);
       else out.push(n.id);
-    })(TREE[0]);
+    })(tree[0]);
     return out;
   }
 
   // Interactive diagram layout (his 2026-12-10 voice: a map, touch a node and the next
   // thing appears, not a sidebar). Pure geometry so node tests can lock it.
-  var DG = { W: 170, H: 46, LEVEL: 110, ROW: 16, PAD: 24 };
-  // phones: wide+tall enough that the longest Arabic label (سجل الصيانة والإصلاح)
-  // fits on two lines with clear space around the glyphs; everything else scrolls
-  var DG_COMPACT = { W: 170, H: 46, LEVEL: 48, ROW: 12, PAD: 14 }; // phones
+  // DW overrides the node width per depth so the long full phrases ("Preventative
+  // maintenance system/schedule") fit on two lines with space around the glyphs.
+  var DG = { W: 170, H: 46, LEVEL: 60, ROW: 16, PAD: 24, DW: [170, 170, 170, 250, 220] };
+  // phones: same widths tuned down to the 11.5px compact font; everything else scrolls
+  var DG_COMPACT = { W: 170, H: 46, LEVEL: 40, ROW: 12, PAD: 14, DW: [170, 170, 170, 240, 220] };
 
-  function layout(expanded, opts) {
+  function layout(expanded, opts, tree) {
     var G = opts || DG;
     var nodes = [], edges = [], slot = 0, maxDepth = 0;
+    function colW(d) { return (G.DW && G.DW[d]) || G.W; }
+    var center = [G.PAD + colW(0) / 2];
     (function place(node, depth, parent) {
       maxDepth = Math.max(maxDepth, depth);
+      while (center.length <= depth) {
+        var d = center.length;
+        center.push(center[d - 1] + colW(d - 1) / 2 + G.LEVEL + colW(d) / 2);
+      }
       var open = !!expanded[node.id];
-      var entry = { id: node.id, label: node.label, depth: depth, branch: !!node.children, open: open, x: 0, y: 0 };
+      var entry = { id: node.id, label: node.label, raw: node.raw, depth: depth, branch: !!node.children, open: open, x: center[depth], y: 0, w: colW(depth) };
       nodes.push(entry);
       if (node.children && open) {
         node.children.forEach(function (ch) { place(ch, depth + 1, entry); });
@@ -63,19 +82,20 @@
         entry.y = G.PAD + slot * (G.H + G.ROW) + G.H / 2;
         slot++;
       }
-      entry.x = G.PAD + depth * (G.W + G.LEVEL) + G.W / 2;
-    })(TREE[0], 0, null);
+    })(tree[0], 0, null);
     var byId = {};
     nodes.forEach(function (n) { byId[n.id] = n; });
     var paths = edges.map(function (e) {
       var p = byId[e.from], c = byId[e.to];
-      var x1 = p.x + G.W / 2, x2 = c.x - G.W / 2, mid = (x1 + x2) / 2;
+      var x1 = p.x + p.w / 2, x2 = c.x - c.w / 2, mid = (x1 + x2) / 2;
       return { from: e.from, to: e.to, d: "M " + x1 + " " + p.y + " H " + mid + " V " + c.y + " H " + x2 };
     });
+    var width = G.PAD * 2;
+    for (var d2 = 0; d2 <= maxDepth; d2++) width += colW(d2) + (d2 < maxDepth ? G.LEVEL : 0);
     return {
       nodes: nodes,
       paths: paths,
-      width: G.PAD * 2 + (maxDepth + 1) * G.W + maxDepth * G.LEVEL,
+      width: width,
       height: G.PAD * 2 + Math.max(1, slot) * (G.H + G.ROW) - G.ROW
     };
   }
@@ -94,24 +114,34 @@
   function crewOn(crew) { return crew.filter(function (c) { return c.status === "On board"; }); }
   function crewOff(crew) { return crew.filter(function (c) { return c.status === "Off rig"; }); }
 
-  // Row models per panel. Every row is an array of plain strings the renderer prints as-is.
-  var MANUAL_KIND = { mservice: "Service", mparts: "Parts", moperation: "Operation" };
+  // Equipment node ids are "kind:itemIndex" or "eqbm:itemIndex:kind".
+  var MANUAL_KIND = { service: "Service", parts: "Parts", operation: "Operation" };
+
+  function eqId(data, i) { return data.equipment[+i].id; }
 
   function panelRows(data, panel, t) {
-    if (MANUAL_KIND[panel]) return data.manuals.filter(function (m) { return m.kind === MANUAL_KIND[panel]; }).map(function (m) { return [m.rig, m.title, m.rev, m.updated]; });
-    if (panel === "books") return data.books.map(function (b) { return [b.rig, b.title, b.rev, b.updated]; });
-    if (panel === "parts") return data.parts.map(function (p) { return [p.rig, p.part, String(p.qty)]; });
-    if (panel === "pms") return data.pms.map(function (p) { return [p.rig, p.rule, p.interval + " " + t("f.hours"), p.last, p.next]; });
+    var p = panel.split(":");
+    if (p[0] === "eqbm") {
+      var kind = MANUAL_KIND[p[2]];
+      return data.manuals.filter(function (m) { return m.eq === eqId(data, p[1]) && m.kind === kind; })
+        .map(function (m) { return [m.title, m.rev, m.updated]; });
+    }
+    if (p[0] === "eqparts") return data.parts.filter(function (x) { return x.eq === eqId(data, p[1]); })
+      .map(function (x) { return [x.part, String(x.qty)]; });
+    if (p[0] === "eqsheets") return data.sheets.filter(function (x) { return x.eq === eqId(data, p[1]); })
+      .map(function (x) { return [x.title, x.rev, x.updated]; });
+    if (p[0] === "eqsched") return data.sched.filter(function (x) { return x.eq === eqId(data, p[1]); })
+      .map(function (x) { return [x.task, x.interval + " " + t("f.hours"), x.last, x.next]; });
     if (panel === "offrig") return crewOff(data.crew).map(function (c) { return [c.name, c.position, c.rig]; });
     if (panel === "mr") return data.mr.map(function (m) { return [m.date, m.rig, m.item, m.text]; });
     return [];
   }
 
   function panelHead(panel, t) {
-    if (MANUAL_KIND[panel]) return [t("f.rig"), t("f.title"), t("f.rev"), t("f.updated")];
-    if (panel === "books") return [t("f.rig"), t("f.title"), t("f.rev"), t("f.updated")];
-    if (panel === "parts") return [t("f.rig"), t("f.part"), t("f.qty")];
-    if (panel === "pms") return [t("f.rig"), t("f.rule"), t("f.interval"), t("f.last"), t("f.next")];
+    var p = panel.split(":");
+    if (p[0] === "eqbm" || p[0] === "eqsheets") return [t("f.title"), t("f.rev"), t("f.updated")];
+    if (p[0] === "eqparts") return [t("f.part"), t("f.qty")];
+    if (p[0] === "eqsched") return [t("f.task"), t("f.interval"), t("f.last"), t("f.next")];
     if (panel === "offrig") return [t("f.name"), t("f.position"), t("f.home")];
     if (panel === "mr") return [t("f.date"), t("f.rig"), t("f.item"), t("f.text")];
     return [];
@@ -119,21 +149,33 @@
 
   function countFor(data, panel) {
     if (panel === "root") return data.rigs.length;
-    if (panel === "equipment") return data.books.length + data.parts.length + data.pms.length + data.manuals.length;
+    if (panel === "equipment") return data.equipment.length;
     if (panel === "crew") return data.crew.length;
     if (panel === "onboard") return crewOn(data.crew).length;
     if (panel === "offrig") return crewOff(data.crew).length;
-    if (panel === "manuals") return data.manuals.length;
-    if (MANUAL_KIND[panel]) return data.manuals.filter(function (m) { return m.kind === MANUAL_KIND[panel]; }).length;
-    if (panel === "books") return data.books.length;
-    if (panel === "parts") return data.parts.length;
-    if (panel === "pms") return data.pms.length;
     if (panel === "mr") return data.mr.length;
     if (panel === "location") return groupBy(data.rigs, "location").length;
     if (panel === "status") return groupBy(data.rigs, "status").length;
     if (panel === "type") return groupBy(data.rigs, "type").length;
+    var p = panel.split(":");
+    if (p.length > 1 && data.equipment[+p[1]]) {
+      var id = data.equipment[+p[1]].id;
+      var man = data.manuals.filter(function (m) { return m.eq === id; });
+      var sheets = data.sheets.filter(function (s) { return s.eq === id; });
+      var sched = data.sched.filter(function (s) { return s.eq === id; });
+      var parts = data.parts.filter(function (x) { return x.eq === id; });
+      if (p[0] === "eq") return man.length + parts.length + sheets.length + sched.length;
+      if (p[0] === "eqbm") {
+        if (p[2]) return man.filter(function (m) { return m.kind === MANUAL_KIND[p[2]]; }).length;
+        return man.length;
+      }
+      if (p[0] === "eqparts") return parts.length;
+      if (p[0] === "eqpms") return sheets.length + sched.length;
+      if (p[0] === "eqsheets") return sheets.length;
+      if (p[0] === "eqsched") return sched.length;
+    }
     return 0;
   }
 
-  return { TREE: TREE, leaves: leaves, groupBy: groupBy, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
+  return { treeFor: treeFor, leaves: leaves, groupBy: groupBy, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
 });

@@ -4,56 +4,81 @@ const M = require("../../public/js/model.js");
 const I = require("../../public/js/i18n.js");
 const DATA = require("../../public/js/demo.js");
 
-test("tree matches the owner's sketches exactly (2026-12-03 page + 2026-12-10 sticky note)", () => {
-  const root = M.TREE[0];
+test("tree matches the owner's sketch + Hamza's 2026-12-10 equipment direction", () => {
+  const tree = M.treeFor(DATA);
+  const root = tree[0];
   assert.strictEqual(root.id, "root");
   assert.deepStrictEqual(root.children.map((n) => n.id), ["equipment", "crew", "location", "status", "type", "mr"]);
-  assert.deepStrictEqual(root.children[0].children.map((n) => n.id), ["books", "parts", "pms", "manuals"]);
-  assert.deepStrictEqual(root.children[0].children[3].children.map((n) => n.id), ["mservice", "mparts", "moperation"]);
+  // Equipment lists each individual equipment directly (Hamza 1:29 PM)
+  const eq = root.children[0];
+  assert.strictEqual(eq.children.length, DATA.equipment.length);
+  eq.children.forEach((item, i) => {
+    assert.strictEqual(item.id, "eq:" + i);
+    assert.strictEqual(item.raw, DATA.equipment[i].name, "equipment label is the stored name");
+    assert.deepStrictEqual(item.children.map((n) => n.id), ["eqbm:" + i, "eqparts:" + i, "eqpms:" + i]);
+    assert.deepStrictEqual(item.children[0].children.map((n) => n.id), ["eqbm:" + i + ":service", "eqbm:" + i + ":parts", "eqbm:" + i + ":operation"]);
+    assert.deepStrictEqual(item.children[2].children.map((n) => n.id), ["eqsheets:" + i, "eqsched:" + i]);
+  });
   assert.deepStrictEqual(root.children[1].children.map((n) => n.id), ["onboard", "offrig"]);
-  assert.deepStrictEqual(M.leaves(), ["books", "parts", "pms", "mservice", "mparts", "moperation", "onboard", "offrig", "location", "status", "type", "mr"]);
+  const leaves = M.leaves(tree);
+  assert.strictEqual(leaves.length, DATA.equipment.length * 6 + 6);
+  ["onboard", "offrig", "location", "status", "type", "mr"].forEach((id) => assert.ok(leaves.includes(id)));
 });
 
 test("diagram layout: only the root at first, children appear when a branch is pressed", () => {
-  const first = M.layout({});
+  const tree = M.treeFor(DATA);
+  const first = M.layout({}, M.DG, tree);
   assert.strictEqual(first.nodes.length, 1);
   assert.strictEqual(first.paths.length, 0);
   assert.strictEqual(first.nodes[0].id, "root");
 
-  const open = M.layout({ root: true });
+  const open = M.layout({ root: true }, M.DG, tree);
   assert.deepStrictEqual(open.nodes.map((n) => n.id), ["root", "equipment", "crew", "location", "status", "type", "mr"]);
   assert.strictEqual(open.paths.length, 6);
-  // x grows with depth; the root sits at the midpoint of its children
   const byId = Object.fromEntries(open.nodes.map((n) => [n.id, n]));
   assert.ok(byId.equipment.x > byId.root.x);
   assert.strictEqual(byId.root.y, (byId.equipment.y + byId.mr.y) / 2);
 
-  const full = M.layout({ root: true, equipment: true, manuals: true, crew: true });
-  assert.strictEqual(full.nodes.length, 16);
-  assert.strictEqual(full.paths.length, 15);
+  // full expansion: root + 6 + 4 items + 4x3 + 4x3 kinds + 4x2 pms leaves + 2 crew
+  const full = M.layout({ root: true, equipment: true, crew: true, "eq:0": true, "eq:1": true, "eq:2": true, "eq:3": true, "eqbm:0": true, "eqbm:1": true, "eqbm:2": true, "eqbm:3": true, "eqpms:0": true, "eqpms:1": true, "eqpms:2": true, "eqpms:3": true }, M.DG, tree);
+  assert.strictEqual(full.nodes.length, 45);
+  assert.strictEqual(full.paths.length, 44);
   const f = Object.fromEntries(full.nodes.map((n) => [n.id, n]));
-  assert.strictEqual(f.equipment.y, (f.books.y + f.manuals.y) / 2);
-  assert.strictEqual(f.manuals.y, (f.mservice.y + f.moperation.y) / 2);
+  assert.strictEqual(f.equipment.y, (f["eq:0"].y + f["eq:3"].y) / 2);
+  assert.strictEqual(f["eqpms:0"].y, (f["eqsheets:0"].y + f["eqsched:0"].y) / 2);
+  // per-depth widths: the full-phrase columns are wider so labels fit on two lines
+  assert.strictEqual(f["eqpms:0"].w, 250);
+  assert.strictEqual(f["eqsheets:0"].w, 220);
+  assert.strictEqual(f.equipment.w, 170);
   // every path is an elbow connector between two visible nodes
-  full.paths.forEach((p) => assert.match(p.d, /^M \d+ \d+ H \d+ V \d+ H \d+$/));
+  full.paths.forEach((p) => assert.match(p.d, /^M [\d.]+ [\d.]+ H [\d.]+ V [\d.]+ H [\d.]+$/));
 
   // phones use the compact geometry: strictly narrower, same node set
-  const compact = M.layout({ root: true, equipment: true, manuals: true, crew: true }, M.DG_COMPACT);
-  assert.strictEqual(compact.nodes.length, full.nodes.length);
-  assert.ok(compact.width < full.width);
+  const compact = M.layout({ root: true, equipment: true, "eq:0": true, "eqbm:0": true }, M.DG_COMPACT, tree);
+  const desktopSame = M.layout({ root: true, equipment: true, "eq:0": true, "eqbm:0": true }, M.DG, tree);
+  assert.strictEqual(compact.nodes.length, desktopSame.nodes.length);
+  assert.ok(compact.width < desktopSame.width);
 });
 
-test("manuals demo data: every rig has one Service, one Parts and one Operation manual", () => {
-  assert.strictEqual(DATA.manuals.length, 36);
+test("equipment demo data: every item has manuals of each kind, parts, sheets and a schedule", () => {
+  assert.strictEqual(DATA.equipment.length, 4);
   const kinds = new Set(["Service", "Parts", "Operation"]);
   DATA.manuals.forEach((m) => assert.ok(kinds.has(m.kind), "bad kind " + m.kind));
-  for (const id of DATA.rigs.map((r) => r.id)) {
-    const mine = DATA.manuals.filter((m) => m.rig === id).map((m) => m.kind).sort();
-    assert.deepStrictEqual(mine, ["Operation", "Parts", "Service"], id);
+  for (const e of DATA.equipment) {
+    const mine = DATA.manuals.filter((m) => m.eq === e.id).map((m) => m.kind);
+    assert.ok(mine.includes("Service") && mine.includes("Parts") && mine.includes("Operation"), e.id + " misses a kind");
+    assert.ok(DATA.parts.filter((x) => x.eq === e.id).length >= 2, e.id + " parts");
+    assert.strictEqual(DATA.sheets.filter((x) => x.eq === e.id).length, 2, e.id + " sheets");
+    assert.strictEqual(DATA.sched.filter((x) => x.eq === e.id).length, 2, e.id + " schedule");
   }
-  assert.strictEqual(M.countFor(DATA, "manuals"), 36);
-  assert.strictEqual(M.countFor(DATA, "mservice"), 12);
-  assert.strictEqual(M.countFor(DATA, "equipment"), 36 + 36);
+  assert.strictEqual(M.countFor(DATA, "equipment"), 4);
+  assert.strictEqual(M.countFor(DATA, "eq:0"), DATA.manuals.filter((m) => m.eq === "EQ-1").length + DATA.parts.filter((x) => x.eq === "EQ-1").length + 4);
+  assert.strictEqual(M.countFor(DATA, "eqbm:0"), DATA.manuals.filter((m) => m.eq === "EQ-1").length);
+  assert.strictEqual(M.countFor(DATA, "eqbm:0:service"), DATA.manuals.filter((m) => m.eq === "EQ-1" && m.kind === "Service").length);
+  assert.strictEqual(M.countFor(DATA, "eqpms:0"), 4);
+  assert.strictEqual(M.countFor(DATA, "eqsheets:0"), 2);
+  assert.strictEqual(M.countFor(DATA, "eqsched:0"), 2);
+  assert.strictEqual(M.countFor(DATA, "eqparts:1"), DATA.parts.filter((x) => x.eq === "EQ-2").length);
 });
 
 test("demo data: 12 rigs, every crew member has a home rig, split by status", () => {
@@ -70,9 +95,6 @@ test("demo data: 12 rigs, every crew member has a home rig, split by status", ()
 
 test("counts: root=12, leaves match their datasets, groups cover all rigs", () => {
   assert.strictEqual(M.countFor(DATA, "root"), 12);
-  assert.strictEqual(M.countFor(DATA, "books"), DATA.books.length);
-  assert.strictEqual(M.countFor(DATA, "parts"), DATA.parts.length);
-  assert.strictEqual(M.countFor(DATA, "pms"), DATA.pms.length);
   assert.strictEqual(M.countFor(DATA, "mr"), DATA.mr.length);
   for (const key of ["location", "status", "type"]) {
     const sum = M.groupBy(DATA.rigs, key).reduce((a, g) => a + g.items.length, 0);
@@ -82,7 +104,7 @@ test("counts: root=12, leaves match their datasets, groups cover all rigs", () =
 
 test("panel rows and heads align", () => {
   const t = (k) => I.t("en", k);
-  for (const p of ["books", "parts", "pms", "mservice", "mparts", "moperation", "offrig", "mr"]) {
+  for (const p of ["eqbm:0:service", "eqbm:1:parts", "eqbm:2:operation", "eqparts:0", "eqsheets:1", "eqsched:2", "offrig", "mr"]) {
     const rows = M.panelRows(DATA, p, t);
     assert.ok(rows.length > 0, p + " rows");
     const head = M.panelHead(p, t);
@@ -90,13 +112,18 @@ test("panel rows and heads align", () => {
   }
 });
 
-test("i18n: ar and en key parity, no empty strings", () => {
+test("i18n: ar and en key parity, no empty strings, no PMS abbreviation in labels", () => {
   const ar = Object.keys(I.STR.ar).sort();
   const en = Object.keys(I.STR.en).sort();
   assert.deepStrictEqual(ar, en);
   ar.forEach((k) => {
     assert.ok(I.STR.ar[k].trim().length > 0, "ar " + k);
     assert.ok(I.STR.en[k].trim().length > 0, "en " + k);
+  });
+  // Hamza: all three are shortened to PMS, so write the full phrase, never PMS
+  ["tree.eqpms", "tree.eqsheets", "tree.eqsched"].forEach((k) => {
+    assert.ok(I.STR.en[k].startsWith("Preventative maintenance"), k + " must be the full phrase");
+    assert.ok(!/\bPMS\b/.test(I.STR.en[k]) && !I.STR.ar[k].includes("PMS"), k + " must not say PMS");
   });
 });
 

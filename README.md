@@ -1,9 +1,13 @@
 # Rigs dashboard
 
-Standalone rigs dashboard, built from the owner's hand sketch (photo dated 2026-12-03):
-Rigs, then equipment (Books, Parts, PMS), crew (on board, off rig), Location, Status, Type,
-and MR History. A separate system from the rig-platform repo by the owner's decision
-(voice note 2026-12-09): same idea, its own repo, nothing shared between the two.
+Standalone rigs dashboard, built from the owner's hand sketch (photo dated 2026-12-03)
+and the revised equipment hierarchy: Rigs, then Equipment listing each individual
+equipment; each equipment shows its books and manuals (Service, Parts, Operation),
+its spare parts in stock, and its preventative maintenance system, which splits into
+preventative maintenance sheets and the preventative maintenance schedule. Then crew
+(on board, off rig), Location, Status, Type, and MR History. A separate system from
+the rig-platform repo by the owner's decision (voice note 2026-12-09): same idea,
+its own repo, nothing shared between the two.
 
 - Static build: `index.html` + `public/` (no bundler, no framework, free tools only).
 - Arabic-first RTL, English switch in the top bar.

@@ -32,7 +32,7 @@
     var host = document.getElementById("diagram");
     host.textContent = "";
     var G = dgOpts();
-    var lay = M.layout(expanded, G);
+    var lay = M.layout(expanded, G, M.treeFor(DATA));
     // explicit size so the pane scrolls sideways to every node on a phone
     host.style.width = lay.width + "px";
     host.style.minWidth = "100%";
@@ -52,12 +52,13 @@
     lay.nodes.forEach(function (n) {
       var b = el("button", "dg-node" + (n.branch ? " branch" : "") + (current === n.id ? " on" : ""));
       b.setAttribute("data-node", n.id);
-      b.style.left = (n.x - G.W / 2) + "px";
+      b.style.left = (n.x - n.w / 2) + "px";
       b.style.top = (n.y - G.H / 2) + "px";
-      b.style.width = G.W + "px";
+      b.style.width = n.w + "px";
       b.style.height = G.H + "px";
       if (n.branch) b.appendChild(el("span", "dg-plus", n.open ? "−" : "+"));
-      b.appendChild(el("span", "dg-label", t(n.label)));
+      // equipment nodes carry raw data names (stored values stay as entered)
+      b.appendChild(el("span", "dg-label", n.raw ? n.raw : t(n.label)));
       b.appendChild(el("span", "tcount", String(M.countFor(DATA, n.id))));
       b.addEventListener("click", function (ev) {
         if (n.branch) {
@@ -185,6 +186,16 @@
     return w;
   }
 
+  function leafTitle(id) {
+    var p = id.split(":");
+    if (p.length > 1 && DATA.equipment[+p[1]]) {
+      var name = DATA.equipment[+p[1]].name;
+      if (p[0] === "eqbm") return name + " - " + t("tree.m" + p[2]);
+      return name + " - " + t("tree." + p[0]);
+    }
+    return t("tree." + id);
+  }
+
   function renderMain() {
     var host = document.getElementById("main");
     host.textContent = "";
@@ -194,7 +205,7 @@
     else if (current === "location") p = panelGroupList("location", t("tree.location"), null);
     else if (current === "status") p = panelGroupList("status", t("tree.status"), "status.");
     else if (current === "type") p = panelGroupList("type", t("tree.type"), "type.");
-    else p = panelTable(current, t("tree." + current), current === "offrig" ? t("p.count.people") : t("p.count.rows"));
+    else p = panelTable(current, leafTitle(current), current === "offrig" ? t("p.count.people") : t("p.count.rows"));
     host.appendChild(p);
   }
 

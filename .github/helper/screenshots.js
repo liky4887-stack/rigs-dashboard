@@ -11,12 +11,12 @@ const debug = [];
 
 const CHECKS = {
   root: [/RD-1/, /RD-12/],
-  books: [/دليل تشغيل الحفار/],
-  parts: [/فلتر هيدروليكي|RD-/],
-  pms: [/مضخة الطين|الدافعة|الونش|مولد/],
-  mservice: [/دليل صيانة/],
-  mparts: [/كتالوج قطع|قائمة القطع/],
-  moperation: [/دليل تشغيل الحفار|إجراءات التشغيل/],
+  "eqbm:0:service": [/دليل صيانة/],
+  "eqbm:0:parts": [/كتالوج قطع/],
+  "eqbm:0:operation": [/دليل تشغيل/],
+  "eqparts:0": [/فلتر هيدروليكي|حلقة إحكام|سير ناقل|مستشعر ضغط/],
+  "eqsheets:0": [/نموذج فحص|نموذج صيانة/],
+  "eqsched:0": [/فحص عام|تشحيم/],
   onboard: [/أحمد المبروك/],
   offrig: [/علي القمودي|خارج الحفار|Off rig/],
   location: [/North Field|West Desert/],
@@ -24,9 +24,10 @@ const CHECKS = {
   type: [/بري|Land/],
   mr: [/إصلاح مضخة|MR|سجل/]
 };
-const LEAVES = ["root", "books", "parts", "pms", "mservice", "mparts", "moperation", "onboard", "offrig", "location", "status", "type", "mr"];
+const LEAVES = ["root", "eqbm:0:service", "eqbm:0:parts", "eqbm:0:operation", "eqparts:0", "eqsheets:0", "eqsched:0", "onboard", "offrig", "location", "status", "type", "mr"];
 // branch id -> a child that proves it opened
-const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "mservice"], ["crew", "onboard"]];
+const BRANCHES = [["root", "equipment"], ["equipment", "eq:0"], ["eq:0", "eqbm:0"], ["eqbm:0", "eqbm:0:service"], ["eqpms:0", "eqsheets:0"], ["crew", "onboard"]];
+const shotName = (id) => id.replace(/:/g, "_");
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
@@ -71,11 +72,26 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
           await clickNode(br);
           if (!(await hasNode(child))) throw new Error("pressing " + br + " did not reveal " + child);
         }
-        if (langRound === "ar") await page.screenshot({ path: OUT + "/diagram-open-" + br + "-ar.png" });
+        if (langRound === "ar") await page.screenshot({ path: OUT + "/diagram-open-" + shotName(br) + "-ar.png" });
       }
+      // every visible label fits its node: no overflow, at most two lines
+      const fit = await page.evaluate(() => {
+        const bad = [];
+        document.querySelectorAll(".dg-node").forEach(function (n) {
+          const l = n.querySelector(".dg-label");
+          if (!l) return;
+          const lh = parseFloat(getComputedStyle(l).lineHeight) || 14;
+          if (l.scrollWidth > l.clientWidth + 2 || l.scrollHeight > l.clientHeight + 2 ||
+              n.scrollHeight > n.clientHeight + 2 || l.scrollHeight > 2 * lh + 2)
+            bad.push(n.getAttribute("data-node"));
+        });
+        return bad;
+      });
+      debug.push("desktop " + langRound + " labels spilling: " + (fit.length ? fit.join(",") : "none"));
+      if (fit.length) throw new Error("desktop " + langRound + ": labels spill or wrap past two lines: " + fit.join(","));
       for (const node of LEAVES) {
         await clickNode(node);
-        const name = node + "-" + langRound;
+        const name = shotName(node) + "-" + langRound;
         await page.screenshot({ path: OUT + "/" + name + ".png" });
         const txt = await page.evaluate(() => document.querySelector(".main").innerText);
         debug.push(name + " text: " + txt.replace(/\n/g, " | ").slice(0, 240));
@@ -113,26 +129,29 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
     await mob.screenshot({ path: OUT + "/mob-initial-ar.png" });
     await tapNode("root");
     await tapNode("equipment");
-    // swipe cue appears once children sit past the edge (3 levels overflow a 390px phone)
+    // swipe cue appears once children sit past the edge (the equipment path overflows a 390px phone)
     const cueOn = await mob.evaluate(() => !document.getElementById("dgcue").hidden);
     debug.push("mobile swipe cue after opening equipment " + cueOn);
     if (!cueOn) throw new Error("mobile: swipe cue missing while the diagram overflows");
-    // every visible label must fit its node in both axes (Arabic first, English below)
+    // every visible label must fit its node in both axes, at most two lines (Arabic first, English below)
     const labelFit = await mob.evaluate(() => {
       const bad = [];
       document.querySelectorAll(".dg-node").forEach(function (n) {
         const l = n.querySelector(".dg-label");
         if (!l) return;
-        if (l.scrollWidth > l.clientWidth + 2 || l.scrollHeight > l.clientHeight + 2 || n.scrollHeight > n.clientHeight + 2)
+        const lh = parseFloat(getComputedStyle(l).lineHeight) || 14;
+        if (l.scrollWidth > l.clientWidth + 2 || l.scrollHeight > l.clientHeight + 2 ||
+            n.scrollHeight > n.clientHeight + 2 || l.scrollHeight > 2 * lh + 2)
           bad.push(n.getAttribute("data-node"));
       });
       return bad;
     });
     debug.push("mobile ar labels spilling: " + (labelFit.length ? labelFit.join(",") : "none"));
     if (labelFit.length) throw new Error("mobile: labels spill out of their nodes: " + labelFit.join(","));
-    await tapNode("manuals");
+    await tapNode("eq:0");
+    await tapNode("eqbm:0");
     await mob.screenshot({ path: OUT + "/mob-open-manuals-ar.png" });
-    await tapNode("mservice");
+    await tapNode("eqbm:0:service");
     const mobTxt = await mob.evaluate(() => document.querySelector(".main").innerText);
     if (!/دليل صيانة/.test(mobTxt)) throw new Error("mobile: service manuals panel did not open after the full touch path");
     const cueOff = await mob.evaluate(() => document.getElementById("dgcue").hidden);
@@ -142,14 +161,16 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
     // English on the phone too
     await mob.tap("#langbtn");
     await sleep(400);
-    const enLabel = await mob.evaluate(() => document.querySelector('.dg-node[data-node="manuals"] .dg-label') && document.querySelector('.dg-node[data-node="manuals"] .dg-label').textContent);
-    if (enLabel !== "Manuals") throw new Error("mobile: English labels broken (got " + enLabel + ")");
+    const enLabel = await mob.evaluate(() => document.querySelector('.dg-node[data-node="eqbm:0"] .dg-label') && document.querySelector('.dg-node[data-node="eqbm:0"] .dg-label').textContent);
+    if (enLabel !== "Books and manuals") throw new Error("mobile: English labels broken (got " + enLabel + ")");
     const labelFitEn = await mob.evaluate(() => {
       const bad = [];
       document.querySelectorAll(".dg-node").forEach(function (n) {
         const l = n.querySelector(".dg-label");
         if (!l) return;
-        if (l.scrollWidth > l.clientWidth + 2 || l.scrollHeight > l.clientHeight + 2 || n.scrollHeight > n.clientHeight + 2)
+        const lh = parseFloat(getComputedStyle(l).lineHeight) || 14;
+        if (l.scrollWidth > l.clientWidth + 2 || l.scrollHeight > l.clientHeight + 2 ||
+            n.scrollHeight > n.clientHeight + 2 || l.scrollHeight > 2 * lh + 2)
           bad.push(n.getAttribute("data-node"));
       });
       return bad;
@@ -158,7 +179,7 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
     if (labelFitEn.length) throw new Error("mobile: English labels spill out of their nodes: " + labelFitEn.join(","));
     await mob.screenshot({ path: OUT + "/mob-open-en.png" });
     await mob.close();
-    debug.push("mobile touch path root > equipment > manuals > mservice OK in ar and en");
+    debug.push("mobile touch path root > equipment > item > books and manuals > service OK in ar and en");
   } catch (e) { failed = e; }
   debug.push(failed ? "FAILED " + failed.message : "OK diagram and all panels rendered");
   fs.writeFileSync(OUT + "/debug.txt", debug.join("\n") + "\n");
