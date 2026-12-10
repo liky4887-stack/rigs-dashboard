@@ -117,13 +117,19 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
     const cueOn = await mob.evaluate(() => !document.getElementById("dgcue").hidden);
     debug.push("mobile swipe cue after opening equipment " + cueOn);
     if (!cueOn) throw new Error("mobile: swipe cue missing while the diagram overflows");
+    // every visible label must fit its node in both axes (Arabic first, English below)
     const labelFit = await mob.evaluate(() => {
-      const n = document.querySelector('.dg-node[data-node="mr"]');
-      const l = n && n.querySelector(".dg-label");
-      return n && l && l.scrollHeight <= l.clientHeight + 2 && n.scrollHeight <= n.clientHeight + 2;
+      const bad = [];
+      document.querySelectorAll(".dg-node").forEach(function (n) {
+        const l = n.querySelector(".dg-label");
+        if (!l) return;
+        if (l.scrollWidth > l.clientWidth + 2 || l.scrollHeight > l.clientHeight + 2 || n.scrollHeight > n.clientHeight + 2)
+          bad.push(n.getAttribute("data-node"));
+      });
+      return bad;
     });
-    debug.push("mobile mr label fits " + labelFit);
-    if (!labelFit) throw new Error("mobile: MR History label spills out of its node");
+    debug.push("mobile ar labels spilling: " + (labelFit.length ? labelFit.join(",") : "none"));
+    if (labelFit.length) throw new Error("mobile: labels spill out of their nodes: " + labelFit.join(","));
     await tapNode("manuals");
     await mob.screenshot({ path: OUT + "/mob-open-manuals-ar.png" });
     await tapNode("mservice");
@@ -138,6 +144,18 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
     await sleep(400);
     const enLabel = await mob.evaluate(() => document.querySelector('.dg-node[data-node="manuals"] .dg-label') && document.querySelector('.dg-node[data-node="manuals"] .dg-label').textContent);
     if (enLabel !== "Manuals") throw new Error("mobile: English labels broken (got " + enLabel + ")");
+    const labelFitEn = await mob.evaluate(() => {
+      const bad = [];
+      document.querySelectorAll(".dg-node").forEach(function (n) {
+        const l = n.querySelector(".dg-label");
+        if (!l) return;
+        if (l.scrollWidth > l.clientWidth + 2 || l.scrollHeight > l.clientHeight + 2 || n.scrollHeight > n.clientHeight + 2)
+          bad.push(n.getAttribute("data-node"));
+      });
+      return bad;
+    });
+    debug.push("mobile en labels spilling: " + (labelFitEn.length ? labelFitEn.join(",") : "none"));
+    if (labelFitEn.length) throw new Error("mobile: English labels spill out of their nodes: " + labelFitEn.join(","));
     await mob.screenshot({ path: OUT + "/mob-open-en.png" });
     await mob.close();
     debug.push("mobile touch path root > equipment > manuals > mservice OK in ar and en");

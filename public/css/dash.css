@@ -102,7 +102,8 @@ body {
 .dg-cue .chevs i { width: 7px; height: 7px; border-top: 2px solid var(--v-accent); border-inline-end: 2px solid var(--v-accent); transform: rotate(45deg); }
 @media (max-width: 700px) {
   .dgwrap { padding: 10px; }
-  .dg-node { font-size: 11.5px; padding: 0 8px; gap: 5px; }
+  .dg-node { font-size: 11.5px; padding: 4px 8px; gap: 5px; }
+  .dg-node .dg-label { line-height: 1.3; }
   .dg-node .tcount { font-size: 10px; padding: 1px 6px; }
   .dg-plus { width: 16px; height: 16px; font-size: 11px; }
 }

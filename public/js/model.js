@@ -40,7 +40,9 @@
   // Interactive diagram layout (his 2026-12-10 voice: a map, touch a node and the next
   // thing appears, not a sidebar). Pure geometry so node tests can lock it.
   var DG = { W: 170, H: 46, LEVEL: 110, ROW: 16, PAD: 24 };
-  var DG_COMPACT = { W: 132, H: 40, LEVEL: 56, ROW: 12, PAD: 14 }; // phones
+  // phones: wide+tall enough that the longest Arabic label (سجل الصيانة والإصلاح)
+  // fits on two lines with clear space around the glyphs; everything else scrolls
+  var DG_COMPACT = { W: 170, H: 46, LEVEL: 48, ROW: 12, PAD: 14 }; // phones
 
   function layout(expanded, opts) {
     var G = opts || DG;
