@@ -20,7 +20,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test tests/js/model.test.js
+      - run: node --test tests/js/model.test.js tests/js/db.test.js
+      # schema.sql in real Postgres (WASM): proves anon denied, viewer read-only,
+      # editor add/edit, delete impossible, change log written
+      - run: npm install --no-save @electric-sql/pglite && node tests/sql/verify-schema.mjs
       - run: python -m unittest discover -s tests -t . -v
   screenshots:
     runs-on: ubuntu-latest
@@ -35,7 +38,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           python3 -m http.server 8000 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8000/index.html && break || sleep 1; done
-          for f in public/css/dash.css public/js/i18n.js public/js/demo.js public/js/model.js public/js/app.js public/fonts/readex-pro-arabic-400-normal.woff2; do
+          for f in public/css/dash.css public/js/i18n.js public/js/empty.js public/js/model.js public/js/config.js public/js/db.js public/js/edit.js public/js/app.js public/fonts/readex-pro-arabic-400-normal.woff2; do
             echo "asset $f -> $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/$f)"
           done
           npm install --no-save puppeteer-core

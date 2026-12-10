@@ -51,15 +51,24 @@ class TestFiles(unittest.TestCase):
         # Unversioned asset URLs can let browsers mix releases across a deployment.
         sources = re.findall(r'<script src="(public/js/[^"]+)"', HTML)
         sources += re.findall(r'<link rel="stylesheet" href="(public/css/[^"]+)"', HTML)
-        self.assertEqual(len(sources), 5)
+        self.assertEqual(len(sources), 8)
         for source in sources:
             path, separator, version = source.partition("?v=")
             self.assertTrue(separator, source)
             expected = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()[:12]
             self.assertEqual(version, expected, f"Refresh the cache version for {path}")
 
+    def test_vendor_bundle_hash_matches_db_loader(self):
+        # db.js lazy-loads the vendored supabase-js with a content hash; a stale hash
+        # silently serves an old bundle.
+        db = (ROOT / "public/js/db.js").read_text(encoding="utf-8")
+        url = re.search(r'VENDOR_URL = "([^"]+)"', db).group(1)
+        path, _, version = url.partition("?v=")
+        expected = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()[:12]
+        self.assertEqual(version, expected, "Refresh VENDOR_URL in public/js/db.js")
+
     def test_node_suite_passes(self):
-        r = subprocess.run(["node", "--test", "tests/js/model.test.js"], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run(["node", "--test", "tests/js/model.test.js", "tests/js/db.test.js"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
 
 

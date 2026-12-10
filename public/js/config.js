@@ -1,0 +1,10 @@
+/* Rig Platform connection config. Empty strings = template mode: the site shows the
+   empty rig records read-only, with no sign-in. To connect a Supabase project, paste
+   its Project URL and anon public key here (Supabase dashboard > Project Settings >
+   API) after running supabase/schema.sql there. The anon key is safe to ship: the
+   schema's row-level security blocks every write for anyone but a listed editor and
+   every read for signed-out visitors. */
+window.RigConfig = {
+  supabaseUrl: "",
+  supabaseAnonKey: ""
+};

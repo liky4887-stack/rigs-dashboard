@@ -1,0 +1,219 @@
+// Runs supabase/schema.sql in real Postgres (pglite) and proves the access model:
+// anon denied, no-role account reads nothing, rig_viewers read-only, editor saves
+// atomically through save_record with a server-derived actor, audit failure rolls
+// the record back, deletes impossible, and re-running the file changes nothing.
+// The auth schema is stubbed to mirror Supabase's JWT functions.
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "fs";
+
+const db = new PGlite();
+const results = [];
+const check = (name, ok, detail) => {
+  results.push(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`);
+  if (!ok) process.exitCode = 1;
+};
+
+await db.exec(`
+  create schema auth;
+  create table auth.users (id uuid primary key, email text);
+  insert into auth.users values
+    ('11111111-1111-1111-1111-111111111111', 'editor@example.com'),
+    ('22222222-2222-2222-2222-222222222222', 'viewer@example.com'),
+    ('33333333-3333-3333-3333-333333333333', 'reader@example.com');
+  create or replace function auth.uid() returns uuid language sql stable as $$
+    select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
+  $$;
+  create or replace function auth.jwt() returns jsonb language sql stable as $$
+    select nullif(current_setting('request.jwt.claims', true), '')::jsonb
+  $$;
+  create role anon nologin;
+  create role authenticated nologin;
+  grant usage on schema public to anon, authenticated;
+`);
+
+const schema = readFileSync(process.cwd() + "/supabase/schema.sql", "utf8");
+try {
+  await db.exec(schema);
+  check("schema.sql runs clean end to end", true);
+} catch (e) {
+  check("schema.sql runs clean end to end", false, e.message);
+  console.log(results.join("\n"));
+  process.exit(1);
+}
+try {
+  await db.exec(schema);
+  check("schema.sql is idempotent (second run clean)", true);
+} catch (e) {
+  check("schema.sql is idempotent (second run clean)", false, e.message);
+}
+
+const asRole = async (role, claims) => {
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims ? JSON.stringify(claims) : ""]);
+  await db.query(`set role ${role}`);
+};
+const reset = () => db.query(`reset role`);
+const EDITOR = { sub: "11111111-1111-1111-1111-111111111111", email: "editor@example.com", role: "authenticated" };
+const VIEWER = { sub: "22222222-2222-2222-2222-222222222222", email: "viewer@example.com", role: "authenticated" };
+const READER = { sub: "33333333-3333-3333-3333-333333333333", email: "reader@example.com", role: "authenticated" };
+
+let r = await db.query(`select count(*)::int n from public.rigs`);
+check("12 empty rig shells seeded", r.rows[0].n === 12, "got " + r.rows[0].n);
+r = await db.query(`select count(*)::int n from public.rigs where type is null and status is null and location is null`);
+check("shells are empty (nullable, fill in stages)", r.rows[0].n === 12);
+
+// Owner adds the first editor and one read-only viewer (the step-B SQL).
+await db.query(`insert into public.rig_editors (user_id, email)
+                select id, email from auth.users where email = 'editor@example.com' on conflict (user_id) do nothing`);
+await db.query(`insert into public.rig_viewers (user_id, email)
+                select id, email from auth.users where email = 'reader@example.com' on conflict (user_id) do nothing`);
+
+// 1. Anonymous visitor: no read, no write, no RPC.
+await asRole("anon", null);
+r = await db.query(`select count(*)::int n from public.rigs`);
+check("anon reads nothing (RLS, no policy)", r.rows[0].n === 0, "saw " + r.rows[0].n);
+try {
+  await db.query(`select public.save_record('crew', '{"rig":"RD-1","name":"x"}')`);
+  check("anon save_record denied", false, "call went through");
+} catch (e) {
+  check("anon save_record denied", /permission denied|not a rig editor/i.test(e.message), e.message.split("\n")[0]);
+}
+await reset();
+
+// 2. Signed-in account with NO approved role: reads nothing even where populated.
+await db.query(`insert into public.crew (rig, name, position, status) values ('RD-3', 'Populated Person', 'Driller', 'On board')`);
+await db.query(`update public.rigs set location = 'North Field' where id = 'RD-3'`);
+await asRole("authenticated", VIEWER);
+r = await db.query(`select count(*)::int n from public.rigs`);
+check("no-role account reads 0 rigs (RLS)", r.rows[0].n === 0, "saw " + r.rows[0].n);
+r = await db.query(`select count(*)::int n from public.crew`);
+check("no-role account reads 0 crew rows (RLS)", r.rows[0].n === 0, "saw " + r.rows[0].n);
+try {
+  await db.query(`select public.save_record('crew', '{"rig":"RD-1","name":"x"}')`);
+  check("no-role save_record denied", false, "call went through");
+} catch (e) {
+  check("no-role save_record denied", /not a rig editor/i.test(e.message), e.message.split("\n")[0]);
+}
+try {
+  await db.query(`insert into public.crew (rig, name) values ('RD-1', 'x')`);
+  check("no-role direct insert denied", false, "insert went through");
+} catch (e) {
+  check("no-role direct insert denied", /row-level security|permission denied/i.test(e.message), e.message.split("\n")[0]);
+}
+r = await db.query(`update public.rigs set location = 'X' where id = 'RD-1'`);
+check("no-role update affects 0 rows (RLS)", r.affectedRows === 0, "affected " + r.affectedRows);
+await reset();
+
+// 3. Editor: atomic save with typed reason, server-derived actor, exactly one
+//    audit row per save.
+await asRole("authenticated", EDITOR);
+const before = (await db.query(`select count(*)::int n from public.change_log`)).rows[0].n;
+r = await db.query(`select public.save_record('crew', '{"rig":"RD-1","name":"سالم بوزيد","position":"رئيس طاقم","status":"On board"}', null, 'first real crew entry') as rec`);
+const savedId = (typeof r.rows[0].rec === 'string' ? JSON.parse(r.rows[0].rec) : r.rows[0].rec).id;
+r = await db.query(`select count(*)::int n from public.crew where rig = 'RD-1'`);
+check("editor save_record insert persisted", r.rows[0].n === 1);
+r = await db.query(`select count(*)::int n from public.change_log`);
+check("exactly one audit row per save (trigger skips RPC writes)", r.rows[0].n === before + 1, "delta " + (r.rows[0].n - before));
+r = await db.query(`select actor, action, reason, record_id from public.change_log order by id desc limit 1`);
+check("audit actor comes from the login token, not the client", r.rows[0].actor === "editor@example.com");
+check("typed reason stored, record linked", r.rows[0].reason === "first real crew entry" && r.rows[0].record_id === savedId);
+// Edit path through the same function.
+await db.query(`select public.save_record('rigs', '{"type":"Land","status":"Operating","location":"North Field"}', 'RD-1', 'filled the basics')`);
+r = await db.query(`select type, status, location from public.rigs where id = 'RD-1'`);
+check("editor save_record update persisted", r.rows[0].type === "Land" && r.rows[0].status === "Operating");
+// Staged fill: one field at a time, the rest stay null.
+await db.query(`select public.save_record('rigs', '{"type":"Jack-up"}', 'RD-2', null)`);
+r = await db.query(`select type, status from public.rigs where id = 'RD-2'`);
+check("staged fill: one field set, others stay null", r.rows[0].type === "Jack-up" && r.rows[0].status === null);
+// The client cannot author audit rows directly.
+try {
+  await db.query(`insert into public.change_log (actor, table_name, action) values ('forged@x.com', 'crew', 'insert')`);
+  check("client-authored audit insert denied", false, "insert went through");
+} catch (e) {
+  check("client-authored audit insert denied", /row-level security|permission denied/i.test(e.message), e.message.split("\n")[0]);
+}
+// Unknown table is refused.
+try {
+  await db.query(`select public.save_record('auth.users', '{}')`);
+  check("save_record refuses unknown tables", false, "call went through");
+} catch (e) {
+  check("save_record refuses unknown tables", /unknown table|permission denied|not a rig editor/i.test(e.message), e.message.split("\n")[0]);
+}
+
+// 4. Atomicity: if the audit row fails, the record save rolls back.
+//    Test-only trigger simulates an audit failure for a marker reason.
+await reset();
+await db.exec(`
+  create or replace function public.test_fail_audit() returns trigger language plpgsql as $$
+  begin
+    if NEW.reason = 'FAIL_AUDIT' then raise exception 'simulated audit failure'; end if;
+    return NEW;
+  end $$;
+  create trigger test_fail_audit before insert on public.change_log for each row execute function public.test_fail_audit();
+`);
+await asRole("authenticated", EDITOR);
+const crewBefore = (await db.query(`select count(*)::int n from public.crew where rig = 'RD-4'`)).rows[0].n;
+try {
+  await db.query(`select public.save_record('crew', '{"rig":"RD-4","name":"Should Not Exist"}', null, 'FAIL_AUDIT')`);
+  check("audit failure raises", false, "call went through");
+} catch (e) {
+  check("audit failure raises", /simulated audit failure/i.test(e.message), e.message.split("\n")[0]);
+}
+r = await db.query(`select count(*)::int n from public.crew where rig = 'RD-4'`);
+check("audit failure rolled the record save back", r.rows[0].n === crewBefore, "crew rows on RD-4: " + r.rows[0].n);
+await reset();
+await db.exec(`drop trigger test_fail_audit on public.change_log; drop function public.test_fail_audit();`);
+
+// 5. Delete denied for every app role: grant level, then policy level.
+await asRole("authenticated", EDITOR);
+try {
+  await db.query(`delete from public.crew`);
+  check("editor delete denied (grant level)", false, "delete went through");
+} catch (e) {
+  check("editor delete denied (grant level)", /row-level security|permission denied/i.test(e.message), e.message.split("\n")[0]);
+}
+await reset();
+await db.query(`grant delete on public.crew to authenticated`);
+await asRole("authenticated", EDITOR);
+try {
+  const d = await db.query(`delete from public.crew`);
+  check("editor delete affects 0 rows (policy level)", d.affectedRows === 0, "affected " + d.affectedRows);
+} catch (e) {
+  check("editor delete affects 0 rows (policy level)", /row-level security/i.test(e.message), e.message.split("\n")[0]);
+}
+await reset();
+
+// 6. The separately granted read-only role.
+await asRole("authenticated", READER);
+r = await db.query(`select count(*)::int n from public.crew`);
+check("rig_viewers role reads populated records", r.rows[0].n >= 2, "saw " + r.rows[0].n);
+try {
+  await db.query(`select public.save_record('crew', '{"rig":"RD-3","name":"y"}')`);
+  check("rig_viewers role cannot save", false, "call went through");
+} catch (e) {
+  check("rig_viewers role cannot save", /not a rig editor/i.test(e.message), e.message.split("\n")[0]);
+}
+r = await db.query(`select count(*)::int n from public.change_log`);
+check("rig_viewers role cannot read the change log", r.rows[0].n === 0, "saw " + r.rows[0].n);
+await reset();
+
+// 7. Re-running the file over a populated, dedicated database changes nothing:
+//    existing records keep their values and unrelated objects are untouched.
+await db.exec(`create table public.unrelated_owner_table (id int primary key, note text);
+               insert into public.unrelated_owner_table values (1, 'keep me');`);
+const snapshot = async () => (await db.query(`
+  select (select string_agg(id || '|' || coalesce(type,'-') || '|' || coalesce(status,'-') || '|' || coalesce(location,'-'), ',' order by id) from public.rigs) as rigs,
+         (select string_agg(id::text || '|' || name, ',' order by id::text) from public.crew) as crew,
+         (select count(*)::int from public.change_log) as logs`)).rows[0];
+const snap1 = await snapshot();
+try {
+  await db.exec(schema);
+  check("schema.sql third run clean over populated data", true);
+} catch (e) {
+  check("schema.sql third run clean over populated data", false, e.message);
+}
+const snap2 = await snapshot();
+check("re-run did not modify existing records or the audit history", JSON.stringify(snap1) === JSON.stringify(snap2));
+r = await db.query(`select note from public.unrelated_owner_table where id = 1`);
+check("re-run did not touch unrelated objects", r.rows[0] && r.rows[0].note === "keep me");
+
+console.log(results.join("\n"));

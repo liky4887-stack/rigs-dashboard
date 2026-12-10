@@ -1,6 +1,7 @@
 /* Rendering only: every string goes through textContent, never raw HTML insertion. */
 (function () {
-  var M = window.DashModel, I = window.DashI18n, DATA = window.DemoData;
+  var M = window.DashModel, I = window.DashI18n;
+  var DATA = window.EmptyData; // filled from Supabase after sign-in (public/js/edit.js)
   var lang = "ar";
   var current = "root";
   var focusRig = -1;
@@ -209,7 +210,11 @@
     return tb;
   }
 
-  function statusPill(s) { return el("span", "pill st-" + s, t("status." + s)); }
+  function statusPill(s) {
+    if (s == null) return el("span", "pill", t("p.unset"));
+    return el("span", "pill st-" + s, t("status." + s));
+  }
+  function show(v) { return v == null || v === "" ? t("p.unset") : v; }
 
   function panelRoot(rig) {
     var w = el("div");
@@ -224,11 +229,11 @@
       c.appendChild(h);
       var rt = el("div", "row");
       rt.appendChild(el("span", "", t("tree.type")));
-      rt.appendChild(el("b", "", t("type." + r.type)));
+      rt.appendChild(el("b", "", r.type == null ? t("p.unset") : t("type." + r.type)));
       c.appendChild(rt);
       var rl = el("div", "row");
       rl.appendChild(el("span", "", t("tree.location")));
-      rl.appendChild(el("b", "", r.location));
+      rl.appendChild(el("b", "", show(r.location)));
       c.appendChild(rl);
       var rc = el("div", "row");
       rc.appendChild(el("span", "", t("tree.onboard")));
@@ -338,7 +343,7 @@
       var fc = el("div", "card");
       var fr = el("div", "row");
       fr.appendChild(el("span", "", t("tree." + kind)));
-      fr.appendChild(el("b", "", kind === "location" ? rr.location : t(kind + "." + rr[kind])));
+      fr.appendChild(el("b", "", kind === "location" ? show(rr.location) : (rr[kind] == null ? t("p.unset") : t(kind + "." + rr[kind]))));
       fc.appendChild(fr);
       p.appendChild(fc);
     }
@@ -353,6 +358,7 @@
     else if (current === "type") p = panelGroupList("type", t("tree.type"), "type.");
     else p = panelTable(current, leafTitle(current), current === "offrig" ? t("p.count.people") : t("p.count.rows"));
     host.appendChild(p);
+    if (window.RigEdit) window.RigEdit.decorate(host, current);
   }
 
   function renderChrome() {
@@ -361,7 +367,8 @@
     document.getElementById("title").textContent = t("app.title");
     document.getElementById("sub").textContent = t("app.sub");
     document.getElementById("langbtn").textContent = t("app.lang");
-    document.getElementById("demotag").textContent = t("app.demo");
+    var tag = document.getElementById("demotag");
+    if (!tag.textContent) tag.textContent = t("app.templates");
     document.title = t("app.title");
   }
 
@@ -371,6 +378,11 @@
     renderMain();
   }
 
+  window.RigApp = {
+    setData: function (d) { DATA = d; render(); },
+    getData: function () { return DATA; },
+    render: render
+  };
   document.getElementById("langbtn").addEventListener("click", function () {
     lang = lang === "ar" ? "en" : "ar";
     render();

@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const M = require("../../public/js/model.js");
 const I = require("../../public/js/i18n.js");
-const DATA = require("../../public/js/demo.js");
+const DATA = require("./fixtures.js");
 
 test("tree: the root holds the 12 rigs, each with its own complete record (his 2026-12-10 15:30 voice)", () => {
   const tree = M.treeFor(DATA);

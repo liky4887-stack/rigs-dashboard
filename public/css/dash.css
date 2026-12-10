@@ -177,3 +177,20 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .fleet-branch-list { display: grid; gap: 8px; }
 .fleet-branch-sub { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-inline-start: 12px; }
 .fleet-branch-sub .meta { grid-column: 1 / -1; margin: 0; }
+
+/* Sign-in and edit surface (public/js/edit.js). Logical properties only. */
+.edbar { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 12px; }
+.edform { position: fixed; inset-block-start: 80px; inset-inline-start: 50%; transform: translateX(-50%);
+  z-index: 40; background: var(--pane, #101c2a); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 14px; padding: 18px; width: min(420px, 92vw); max-height: 80vh; overflow-y: auto;
+  box-shadow: 0 18px 50px rgba(0,0,0,.5); }
+html[dir="rtl"] .edform { transform: translateX(50%); }
+.edform h3 { margin-block: 0 12px; font-size: 16px; }
+.edlabel { display: block; font-size: 12px; opacity: .7; margin-block: 10px 4px; }
+.edin { width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 9px;
+  border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05); color: inherit;
+  font: inherit; }
+.edin:disabled { opacity: .55; }
+.edrow { display: flex; gap: 8px; margin-block-start: 14px; }
+.edmsg { color: #ff9c8a; font-size: 13px; margin-block-start: 10px; min-height: 1em; }
+.authcard { }

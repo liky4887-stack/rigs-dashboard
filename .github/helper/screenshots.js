@@ -9,17 +9,19 @@ const OUT = process.env.OUT || "screenshots";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const debug = [];
 
+// Empty templates only (owner's 2026-12-10 15:56 voice): rig shells exist, every
+// content field is "not set", categories carry the missing-data label.
 const CHECKS = {
   root: [/RD-1/, /RD-12/],
   "rqbm:0:service": [/لا توجد بيانات معدات موثّقة/],
   "rqparts:0": [/لا توجد بيانات معدات موثّقة/],
   "rqsched:0": [/لا توجد بيانات معدات موثّقة/],
-  "rig-onboard:0": [/أحمد المبروك/],
-  "rig-offrig:0": [/الطاقم خارج الحفار|Off rig|خارج الحفار/],
-  "rig-location:0": [/South Field|North Field|Offshore|West Desert/],
-  "rig-status:0": [/عاملة|احتياط|صيانة|متنقلة/],
-  "rig-type:0": [/بري|جاك-أب|سفينة حفر|أخرى/],
-  "rig-mr:0": [/RD-1|سجل الصيانة/]
+  "rig-onboard:0": [/على متن الحفار/],
+  "rig-offrig:0": [/خارج الحفار/],
+  "rig-location:0": [/غير محدد/],
+  "rig-status:0": [/غير محدد/],
+  "rig-type:0": [/غير محدد/],
+  "rig-mr:0": [/سجل الصيانة والإصلاح/]
 };
 const LEAVES = ["root", "rqbm:0:service", "rqbm:0:parts", "rqbm:0:operation", "rqparts:0", "rqsheets:0", "rqsched:0", "rig-onboard:0", "rig-offrig:0", "rig-location:0", "rig-status:0", "rig-type:0", "rig-mr:0"];
 // branch id -> a child that proves it opened
@@ -58,6 +60,10 @@ const shotName = (id) => id.replace(/:/g, "_");
       if (langRound === "en") { await page.click("#langbtn"); await sleep(400); }
       // initial state: only the root node, nothing else visible (his "not everything at first")
       if (langRound === "ar") {
+        if (await page.evaluate(() => !!document.getElementById("authbtn")))
+          throw new Error("template mode must not show a sign-in chip");
+        const tagTxt = await page.evaluate(() => document.getElementById("demotag").textContent);
+        if (!/قوالب فارغة/.test(tagTxt)) throw new Error("template tag missing, got: " + tagTxt);
         const n = await nodeCount();
         const edges = await page.evaluate(() => document.querySelectorAll(".dg-edge").length);
         debug.push("initial nodes " + n + ", edges " + edges);
@@ -99,6 +105,88 @@ const shotName = (id) => id.replace(/:/g, "_");
       }
       if (langRound === "en") await page.click("#langbtn");
     }
+    // EDITOR PASS: the sign-in + add-row flow through the mock client seam
+    // (window.RigDbMock). Proves the UI writes the exact payloads db.js documents;
+    // real-Postgres access denial is proven in tests/sql/verify-schema.mjs.
+    const ep = await browser.newPage();
+    await ep.setViewport({ width: 1400, height: 1100 });
+    ep.on("pageerror", (e) => debug.push("edit pageerror " + e.message));
+    await ep.evaluateOnNewDocument(() => {
+      const rigs = [];
+      for (let i = 1; i <= 12; i++) rigs.push({ id: "RD-" + i, type: null, status: null, location: null });
+      const tables = { rigs, crew: [{ id: "c1", rig: "RD-1", name: "شخص اختباري", position: "مشغل", status: "On board" }], equipment: [], manuals: [], parts: [], sheets: [], sched: [], mr: [] };
+      const calls = [];
+      window.__calls = calls;
+      const ok = (data) => Promise.resolve({ data, error: null });
+      const tb = (p, extra) => Object.assign({ then: (f) => p.then(f) }, extra || {});
+      window.RigDbMock = {
+        auth: {
+          getSession: () => ok({ session: { user: { id: "u-ed", email: "editor@example.com" } } }),
+          signInWithPassword: () => ok({ session: { user: { id: "u-ed", email: "editor@example.com" } } }),
+          signOut: () => ok({})
+        },
+        from: (table) => ({
+          select: () => tb(ok(table === "rig_editors" ? [{ email: "editor@example.com" }] : (tables[table] || [])), { eq: () => ok(table === "rig_editors" ? [{ email: "editor@example.com" }] : (tables[table] || [])) }),
+        })
+        , rpc: (fn, args) => { calls.push({ fn, args }); return ok({ ...args.p_payload, id: args.p_id || "new-1" }); }
+      };
+    });
+    await ep.goto(BASE + "/index.html", { waitUntil: "networkidle2" });
+    await ep.waitForSelector("#authbtn", { timeout: 20000 });
+    await sleep(700);
+    const tag = await ep.evaluate(() => document.getElementById("demotag").textContent);
+    if (!/مسؤول التعديل/.test(tag)) throw new Error("editor tag missing, got: " + tag);
+    // open RD-1 > crew on board: the mock crew row shows, and the edit bar appears
+    const eclick = async (id) => {
+      const okc = await ep.evaluate((n) => {
+        const b = document.querySelector('.dg-node[data-node="' + n + '"]');
+        if (!b) return false; b.click(); return true;
+      }, id);
+      if (!okc) throw new Error("edit pass: diagram node missing " + id);
+      await sleep(300);
+    };
+    await eclick("root"); await eclick("rig:0"); await eclick("rig-crew:0"); await eclick("rig-onboard:0");
+    const panelTxt = await ep.evaluate(() => document.querySelector(".main").innerText);
+    if (!/شخص اختباري/.test(panelTxt)) throw new Error("editor pass: mock crew row not rendered");
+    if (!(await ep.evaluate(() => !!document.querySelector(".edbar")))) throw new Error("editor pass: no edit bar for a signed-in editor");
+    await ep.screenshot({ path: OUT + "/edit-bar-ar.png" });
+    // add a crew member with a reason; the payloads must match db.js exactly
+    await ep.evaluate(() => { [...document.querySelectorAll(".edbar .chip")].find((b) => b.textContent === "إضافة").click(); });
+    await ep.waitForSelector(".edform", { timeout: 5000 });
+    await ep.screenshot({ path: OUT + "/edit-form-ar.png" });
+    await ep.evaluate(() => {
+      const ins = document.querySelectorAll(".edform .edin");
+      ins[0].value = "شخص جديد"; ins[1].value = "مهندس حفر";
+      const sel = document.querySelector(".edform select.edin");
+      sel.value = "Off rig";
+      const reason = document.querySelectorAll(".edform .edin")[document.querySelectorAll(".edform .edin").length - 1];
+      reason.value = "تجربة الإضافة";
+    });
+    await ep.evaluate(() => { [...document.querySelectorAll(".edform .chip")].find((b) => b.textContent === "حفظ").click(); });
+    await sleep(700);
+    const calls = await ep.evaluate(() => window.__calls);
+    debug.push("edit pass calls: " + JSON.stringify(calls));
+    // one atomic RPC: record + reason in a single server-side transaction,
+    // no client-authored audit row, no client-supplied actor
+    const ci = calls.find((c) => c.fn === "save_record");
+    if (!ci || ci.args.p_table !== "crew" || ci.args.p_payload.rig !== "RD-1" ||
+        ci.args.p_payload.name !== "شخص جديد" || ci.args.p_payload.status !== "Off rig" ||
+        ci.args.p_reason !== "تجربة الإضافة" || "actor" in ci.args)
+      throw new Error("editor pass: save_record args wrong " + JSON.stringify(ci));
+    if (calls.length !== 1) throw new Error("editor pass: expected one atomic call, got " + JSON.stringify(calls));
+    if (calls.some((c) => c.op === "delete")) throw new Error("editor pass: a delete call exists");
+    await ep.screenshot({ path: OUT + "/edit-saved-ar.png" });
+    // English form labels
+    await ep.click("#langbtn"); await sleep(400);
+    await eclick("rig-status:0");
+    await ep.evaluate(() => { [...document.querySelectorAll(".edbar .chip")].find((b) => b.textContent === "Edit").click(); });
+    await ep.waitForSelector(".edform", { timeout: 5000 });
+    const enForm = await ep.evaluate(() => document.querySelector(".edform").innerText);
+    if (!/Save/.test(enForm) || !/Reason/.test(enForm)) throw new Error("editor pass: English form labels broken");
+    await ep.screenshot({ path: OUT + "/edit-form-en.png" });
+    await ep.close();
+    debug.push("editor pass OK: sign-in, edit bar, add crew with reason, payloads verified");
+
     // MOBILE PASS: 390x844 with real touch. The measured bug was children cut off past the
     // right edge in RTL; every node must be reachable by sideways scroll and tappable.
     const mob = await browser.newPage();

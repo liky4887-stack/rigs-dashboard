@@ -1,12 +1,12 @@
-/* Demo dataset, 12 rigs + 4 equipment items. Stands in for the backend (the sketch's
-   "easy backend"): one plain object the app reads; a real API can replace it without
-   touching the UI. Equipment subtree: the Equipment
+/* Test fixture dataset (12 rigs + sample rows). NOT shipped: the site publishes empty
+   templates only (owner's 2026-12-10 15:56 voice); this file feeds the model tests.
+   Equipment subtree: the Equipment
    branch lists each individual equipment; each equipment shows its books/manuals,
    its spare parts in stock, and its preventative maintenance system, which splits
    into preventative maintenance sheets and the preventative maintenance schedule. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.DemoData = factory();
+  else root.FixtureData = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   var TYPES = ["Land", "Jack-up", "Drillship", "Other"];
   var STATUSES = ["Operating", "Standby", "Maintenance", "Moving"];

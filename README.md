@@ -13,8 +13,30 @@ its own repo, nothing shared between the two.
 - Arabic-first RTL, English switch in the top bar.
 - Look: the H&E dark glass theme (values re-created from the live H&E stylesheet),
   Readex Pro (OFL) self-hosted in `public/fonts/`. H&E's own font is commercial, so it is not used.
-- Data: `public/js/demo.js` is the "easy backend" stand-in, one plain object. A real API
-  can replace it without touching the UI.
+- Data: the site publishes EMPTY TEMPLATES only (owner's 2026-12-10 15:56 voice):
+  `public/js/empty.js` builds 12 rig shells with every field unset. With a Supabase
+  connection (below), a signed-in authorized person fills and edits the records and
+  they persist; every save also writes a change-log row with an optional reason.
+
+## Supabase connection (manual data entry)
+
+1. Pick or create the Supabase project for the Rig Platform in the owner's own
+   Supabase dashboard (NOT the H&E project; separate systems).
+2. Run `supabase/schema.sql` once in that project's SQL Editor (safe to re-run).
+   It creates the tables (all content columns nullable, so records fill in stages),
+   seeds the 12 empty rig shells, sets row-level security (reads need an approved
+   role; writes need the editor role; deletes are impossible for app roles), and
+   adds a change log with an audit trigger. Follow its header to create the
+   responsible person's login and add them to `rig_editors`.
+3. Paste the project's URL and anon key into `public/js/config.js`. Empty values
+   keep the site in read-only template mode. supabase-js is vendored in
+   `public/js/vendor/` and only downloaded by the browser when a config exists.
+
+Access model: anonymous visitors and signed-in accounts with no approved role read
+nothing; `rig_viewers` is a separately granted read-only role; `rig_editors` add and
+edit. There is no delete for app roles (grant-level revoke + no delete policy);
+project administrators bypass RLS by Postgres design, which is the owner's own
+admin access, not an app path.
 
 ## Run
 
@@ -26,8 +48,9 @@ python3 -m http.server 8000
 ## Test
 
 ```
-node --test tests/js/model.test.js
+node --test tests/js/model.test.js tests/js/db.test.js
 python -m unittest discover -s tests -t .
+npm install --no-save @electric-sql/pglite && node tests/sql/verify-schema.mjs
 ```
 
 CI (`ci.yml`) runs both suites, then serves the build and screenshots every tree panel in

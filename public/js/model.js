@@ -148,12 +148,32 @@
 
   function eqId(data, i) { return data.equipment[+i].id; }
 
-  function panelRows(data, panel, t) {
+  // The raw records behind a panel (ids included), so the edit surface can open
+  // the exact row being viewed. panelRows renders the same records.
+  function panelRecords(data, panel) {
     var p = panel.split(":");
     if (p[0] === "eqbm") {
       var kind = MANUAL_KIND[p[2]];
-      return data.manuals.filter(function (m) { return m.eq === eqId(data, p[1]) && m.kind === kind; })
-        .map(function (m) { return [m.title, m.rev, m.updated]; });
+      return data.manuals.filter(function (m) { return m.eq === eqId(data, p[1]) && m.kind === kind; });
+    }
+    if (p[0] === "eqparts") return data.parts.filter(function (x) { return x.eq === eqId(data, p[1]); });
+    if (p[0] === "eqsheets") return data.sheets.filter(function (x) { return x.eq === eqId(data, p[1]); });
+    if (p[0] === "eqsched") return data.sched.filter(function (x) { return x.eq === eqId(data, p[1]); });
+    if (p[0] === "rig-onboard" || p[0] === "rig-offrig") {
+      var want = p[0] === "rig-onboard" ? "On board" : "Off rig";
+      return data.crew.filter(function (c) { return c.rig === data.rigs[+p[1]].id && c.status === want; });
+    }
+    if (p[0] === "rig-mr") return data.mr.filter(function (m) { return m.rig === data.rigs[+p[1]].id; });
+    if (p[0] === "rig-equipment") return data.equipment.filter(function (e) { return e.rig === data.rigs[+p[1]].id; });
+    if (panel === "offrig") return crewOff(data.crew);
+    if (panel === "mr") return data.mr;
+    return [];
+  }
+
+  function panelRows(data, panel, t) {
+    var p = panel.split(":");
+    if (p[0] === "eqbm") {
+      return panelRecords(data, panel).map(function (m) { return [m.title, m.rev, m.updated]; });
     }
     if (p[0] === "eqparts") return data.parts.filter(function (x) { return x.eq === eqId(data, p[1]); })
       .map(function (x) { return [x.part, String(x.qty)]; });
@@ -209,7 +229,11 @@
     if (p[0] === "rig-mr" && data.rigs[+p[1]]) {
       return data.mr.filter(function (m) { return m.rig === data.rigs[+p[1]].id; }).length;
     }
-    if ((p[0] === "rig-location" || p[0] === "rig-status" || p[0] === "rig-type") && data.rigs[+p[1]]) return 1;
+    if ((p[0] === "rig-location" || p[0] === "rig-status" || p[0] === "rig-type") && data.rigs[+p[1]]) {
+      // No badge while the field is still unfilled (empty templates rule).
+      var rv = p[0] === "rig-location" ? data.rigs[+p[1]].location : p[0] === "rig-status" ? data.rigs[+p[1]].status : data.rigs[+p[1]].type;
+      return rv == null ? 0 : 1;
+    }
     if (p.length > 1 && data.equipment[+p[1]]) {
       var id = data.equipment[+p[1]].id;
       var man = data.manuals.filter(function (m) { return m.eq === id; });
@@ -229,5 +253,5 @@
     return 0;
   }
 
-  return { treeFor: treeFor, leaves: leaves, groupBy: groupBy, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
+  return { treeFor: treeFor, leaves: leaves, groupBy: groupBy, panelRecords: panelRecords, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
 });
