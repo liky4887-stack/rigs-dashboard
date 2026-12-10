@@ -1,6 +1,7 @@
 /* Rendering only: every string goes through textContent, never raw HTML insertion. */
 (function () {
   var M = window.DashModel, I = window.DashI18n;
+  var tree, mobileCounts;
   var DATA = null; // provided by the authenticated dashboard bootstrap
   var lang = "ar";
   var current = "root";
@@ -53,41 +54,104 @@
     nav.appendChild(el("h2", "fleet-focus-title", rig.id));
     nav.appendChild(el("p", "meta", (rig.status == null ? t("p.unset") : t("status." + rig.status)) + " · " + (rig.type == null ? t("p.unset") : t("type." + rig.type)) + " · " + show(rig.location)));
     var list = el("div", "fleet-branch-list");
-    var rigTree = M.treeFor(DATA)[0].children[i];
-    function renderBranch(nodes, parent) {
-      nodes.forEach(function (n) {
-        var open = !!rigOpen[n.id];
-        var label = n.raw || t(n.label);
-        var chip = el("button", "chip fleet-rig" + (n.children ? " fleet-branch" : "") + (current === n.id ? " on" : ""), label);
-        chip.type = "button";
-        chip.dataset.node = n.id;
-        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(n.id)) {
-          chip.classList.add("equipment-nav");
-          if (current === n.id) chip.setAttribute("aria-current", "true");
-        }
-        if (n.children) chip.setAttribute("aria-expanded", String(open));
-        var count = M.countFor(DATA, n.id);
-        if (count) chip.appendChild(el("span", "tcount", String(count)));
-        chip.addEventListener("click", function () {
-          if (n.children) rigOpen[n.id] = !open;
-          current = n.id;
-          render();
-          var focused = host.querySelector('[data-node="' + n.id + '"]');
-          if (focused) focused.focus({ preventScroll: true });
-        });
-        parent.appendChild(chip);
-        if (open && n.children) {
-          var sub = el("div", "fleet-branch-sub");
-          if (n.id === "rig-equipment:" + i && !count) sub.appendChild(el("p", "meta", t("p.equipmentUnverified")));
-          renderBranch(n.children, sub);
-          parent.appendChild(sub);
-        }
-      });
+    var rigTree = getTree()[0].children[i];
+    var buttons = new Map();
+    var selected;
+    function selectNode(chip, node) {
+      if (selected) {
+        selected.classList.remove("on");
+        selected.removeAttribute("aria-current");
+      }
+      selected = chip;
+      selected.classList.add("on");
+      selected.setAttribute("aria-current", "true");
+      if (current !== node.id) {
+        current = node.id;
+        renderMain();
+      }
     }
-    renderBranch(rigTree.children, list);
+    function appendBranches(nodes, parent) {
+      var fragment = document.createDocumentFragment();
+      nodes.forEach(function (node) {
+        var chip = el("button", "chip fleet-rig" + (node.children ? " fleet-branch" : ""), node.raw || t(node.label));
+        chip.type = "button";
+        chip.dataset.node = node.id;
+        buttons.set(node.id, chip);
+        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(node.id)) {
+          chip.classList.add("equipment-nav");
+        }
+        if (current === node.id) {
+          selected = chip;
+          chip.classList.add("on");
+          chip.setAttribute("aria-current", "true");
+        }
+        var count = mobileCount(node.id);
+        if (count) chip.appendChild(el("span", "tcount", String(count)));
+        fragment.appendChild(chip);
+        if (!node.children) {
+          chip.addEventListener("click", function () { selectNode(chip, node); });
+          return;
+        }
+        var sub;
+        function expand() {
+          if (!sub) {
+            sub = el("div", "fleet-branch-sub");
+            if (node.id === "rig-equipment:" + i && !count) sub.appendChild(el("p", "meta", t("p.equipmentUnverified")));
+            appendBranches(node.children, sub);
+          }
+          chip.after(sub);
+          chip.setAttribute("aria-expanded", "true");
+        }
+        chip.setAttribute("aria-expanded", "false");
+        if (rigOpen[node.id]) expand();
+        chip.addEventListener("click", function () {
+          if (rigOpen[node.id]) {
+            rigOpen[node.id] = false;
+            if (sub) sub.remove();
+            chip.setAttribute("aria-expanded", "false");
+          } else {
+            rigOpen[node.id] = true;
+            expand();
+          }
+          selectNode(chip, node);
+        });
+      });
+      parent.appendChild(fragment);
+    }
+    appendBranches(rigTree.children, list);
+    // Panels outside the tree can select a node without rebuilding the tree.
+    list.addEventListener("equipment-open", function (event) {
+      var chip = buttons.get(event.detail);
+      if (!chip) return;
+      if (chip.getAttribute("aria-expanded") === "false") chip.click();
+      else selectNode(chip, { id: event.detail });
+    });
     nav.appendChild(list);
     host.appendChild(nav);
     updateCue();
+  }
+
+  function getTree() { return tree || (tree = M.treeFor(DATA)); }
+
+  function mobileCount(id) {
+    if (!mobileCounts) {
+      mobileCounts = new Map();
+      function add(key) { mobileCounts.set(key, (mobileCounts.get(key) || 0) + 1); }
+      DATA.manuals.forEach(function (row) {
+        add("eq:" + row.eq);
+        add("eqbm:" + row.eq);
+        if (row.kind) add("eqbm:" + row.eq + ":" + row.kind.toLowerCase());
+      });
+      [[DATA.parts, "eqparts"], [DATA.sheets, "eqsheets"], [DATA.sched, "eqsched"]].forEach(function (entry) {
+        entry[0].forEach(function (row) {
+          add("eq:" + row.eq);
+          add(entry[1] + ":" + row.eq);
+          if (entry[1] !== "eqparts") add("eqpms:" + row.eq);
+        });
+      });
+    }
+    if (id.startsWith("eq")) return mobileCounts.get(id.replace(/:rig-\d+$/, "")) || 0;
+    return M.countFor(DATA, id);
   }
 
   function renderDiagram() {
@@ -104,7 +168,7 @@
       var compactWidth = Math.min(170, Math.floor((wrap.clientWidth - 52) / 2));
       G = Object.assign({}, G, { PAD: 8, LEVEL: 16, DW: [compactWidth, compactWidth] });
     }
-    var lay = M.layout(expanded, G, M.treeFor(DATA));
+    var lay = M.layout(expanded, G, getTree());
     // explicit size so the pane scrolls sideways to every node on a phone
     host.style.width = lay.width + "px";
     host.style.minWidth = "100%";
@@ -334,7 +398,12 @@
       p.appendChild(el("p", "meta", t("p.equipmentUnverified")));
       var openEquipment = el("button", "chip gold-action equipment-cta", t("p.openEquipment"));
       openEquipment.type = "button";
-      openEquipment.addEventListener("click", function () { current = "rig-equipment:" + key[1]; render(); });
+      openEquipment.addEventListener("click", function () {
+        var mobile = document.querySelector(".fleet-branch-list");
+        var id = "rig-equipment:" + key[1];
+        if (mobile) mobile.dispatchEvent(new CustomEvent("equipment-open", { detail: id }));
+        else { current = id; render(); }
+      });
       p.appendChild(openEquipment);
     }
     else if (current === "onboard") p = panelOnboard();
@@ -370,9 +439,10 @@
         current = focusRig >= 0 ? "rig-equipment:" + focusRig : "root";
       }
       DATA = d;
+      tree = mobileCounts = null;
       render();
     },
-    clear: function () { DATA = null; current = "root"; focusRig = -1; rigOpen = {}; expanded = {}; },
+    clear: function () { DATA = tree = mobileCounts = null; current = "root"; focusRig = -1; rigOpen = {}; expanded = {}; },
     getData: function () { return DATA; },
     render: render
   };
