@@ -137,22 +137,36 @@ const shotName = (id) => id.replace(/:/g, "_");
     ep.on("pageerror", (e) => debug.push("edit pageerror " + e.message));
     await ep.evaluateOnNewDocument(() => {
       const rigs = [];
-      for (let i = 1; i <= 12; i++) rigs.push({ id: "RD-" + i, type: null, status: null, location: null });
-      const tables = { rigs, crew: [{ id: "c1", rig: "RD-1", name: "شخص اختباري", position: "مشغل", status: "On board" }], equipment: [], manuals: [], parts: [], sheets: [], sched: [], mr: [] };
+      for (let i = 12; i >= 1; i--) rigs.push({ id: "RD-" + i, type: null, status: null, location: null });
+      const tables = { rigs, crew: [{ id: "c1", rig: "RD-1", name: "شخص اختباري", position: "مشغل", status: "On board" }], equipment: [], manuals: [], parts: [], sheets: [], sched: [], mr: [], equip_groups: [{id: "g-1", rig: "RD-1", name: "محركات", default_engines: true}], equip_items: [] };
       const calls = [];
       window.__calls = calls;
       const ok = (data) => Promise.resolve({ data, error: null });
-      const tb = (p, extra) => Object.assign({ then: (f) => p.then(f) }, extra || {});
       window.RigDbMock = {
         auth: {
           getSession: () => ok({ session: { user: { id: "u-ed", email: "editor@example.com" } } }),
-          signInWithPassword: () => ok({ session: { user: { id: "u-ed", email: "editor@example.com" } } }),
           signOut: () => ok({})
         },
-        from: (table) => ({
-          select: () => tb(ok(table === "rig_editors" ? [{ email: "editor@example.com" }] : (tables[table] || [])), { eq: () => ok(table === "rig_editors" ? [{ email: "editor@example.com" }] : (tables[table] || [])) }),
-        })
-        , rpc: (fn, args) => { calls.push({ fn, args }); return ok({ ...args.p_payload, id: args.p_id || "new-1" }); }
+        from: (table) => ({ select() {
+          let cursor = null;
+          const q = {
+            eq: () => ok(table === "rig_editors" ? [{ email: "editor@example.com" }] : []),
+            order: () => q, limit: () => q,
+            gt: (key, id) => { cursor = id; return q; },
+            then: (f) => ok((tables[table] || []).filter(r => cursor == null || r.id > cursor)
+              .sort((a, b) => a.id < b.id ? -1 : 1)).then(f)
+          };
+          return q;
+        } }),
+        rpc: (fn, args) => {
+          calls.push({ fn, args });
+          const row = { ...args.p_payload, id: args.p_id || "new-" + calls.length };
+          const rows = tables[args.p_table];
+          const at = rows.findIndex(r => r.id === row.id);
+          if (at < 0) rows.push(row); else rows[at] = { ...rows[at], ...row };
+          tables.rigs.reverse();
+          return ok(row);
+        }
       };
     });
     await ep.goto(BASE + "/index.html", { waitUntil: "networkidle2" });
@@ -200,6 +214,42 @@ const shotName = (id) => id.replace(/:/g, "_");
     if (calls.length !== 1) throw new Error("editor pass: expected one atomic call, got " + JSON.stringify(calls));
     if (calls.some((c) => c.op === "delete")) throw new Error("editor pass: a delete call exists");
     await ep.screenshot({ path: OUT + "/edit-saved-ar.png" });
+    // Saving a rig record while the mock reorders its data keeps RD-1 selected.
+    await eclick("rig-status:0");
+    await ep.evaluate(() => document.querySelector(".edbar .chip").click());
+    await ep.waitForSelector(".edform");
+    await ep.evaluate(() => {
+      document.querySelectorAll(".edform select")[1].value = "Operating";
+      document.querySelector(".edform .chip.on").click();
+    });
+    await ep.waitForSelector(".edform", { hidden: true });
+    if (!(await ep.$eval("#main", el => /RD-1/.test(el.innerText)))) throw new Error("selected rig changed after save");
+    await eclick("rig-equipment:0");
+    await eclick("eqgrp:0:rig-0");
+    await ep.evaluate(() => document.querySelector(".edbar .chip").click());
+    await ep.waitForSelector(".edform");
+    await ep.evaluate(() => {
+      const fields = document.querySelectorAll(".edform input");
+      fields[0].value = "محرك اختباري";
+      fields[2].value = "نموذج اختباري";
+      document.querySelector(".edform .chip.on").click();
+    });
+    await ep.waitForSelector(".edform", { hidden: true });
+    await eclick("eqgrp:0:rig-0");
+    await eclick("eqitem:0:rig-0");
+    if (!(await ep.$eval("#main", el => /نموذج اختباري/.test(el.innerText)))) throw new Error("saved item not shown");
+    await ep.screenshot({ path: OUT + "/equipment-item-ar.png" });
+    await ep.setViewport({ width: 390, height: 844 });
+    await sleep(350);
+    await ep.evaluate(() => document.querySelector('[data-node="rig:0"]').click());
+    await ep.evaluate(() => {
+      const tap = id => document.querySelector('[data-node="'+id+'"]').click();
+      tap("rig-equipment:0"); tap("eqgrp:0:rig-0"); tap("eqitem:0:rig-0");
+    });
+    if (!(await ep.$eval("#main", el => /نموذج اختباري/.test(el.innerText)))) throw new Error("mobile item not shown");
+    if (!(await ep.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth))) throw new Error("editor mobile overflow");
+    await ep.screenshot({ path: OUT + "/equipment-item-mobile-ar.png", fullPage: true });
+    await ep.setViewport({ width: 1400, height: 1100 }); await sleep(350);
     // English form labels
     await ep.click("#langbtn"); await sleep(400);
     await eclick("rig-status:0");

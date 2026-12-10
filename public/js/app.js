@@ -51,7 +51,7 @@
     });
     nav.appendChild(back);
     nav.appendChild(el("h2", "fleet-focus-title", rig.id));
-    nav.appendChild(el("p", "meta", t("status." + rig.status) + " \u00b7 " + t("type." + rig.type) + " \u00b7 " + rig.location));
+    nav.appendChild(el("p", "meta", (rig.status == null ? t("p.unset") : t("status." + rig.status)) + " \u00b7 " + (rig.type == null ? t("p.unset") : t("type." + rig.type)) + " \u00b7 " + show(rig.location)));
     var list = el("div", "fleet-branch-list");
     function branch(id, label) {
       var open = !!rigOpen[id];
@@ -60,7 +60,7 @@
       b.dataset.node = id;
       b.setAttribute("aria-expanded", String(open));
       b.addEventListener("click", function () {
-        rigOpen[id] = !rigOpen[id]; render();
+        rigOpen[id] = !rigOpen[id]; current = id; render();
         host.querySelector('[data-node="' + id + '"]').focus({ preventScroll: true });
       });
       return b;
@@ -78,27 +78,19 @@
       return b;
     }
     function sub() { return el("div", "fleet-branch-sub"); }
-    list.appendChild(branch("rig-equipment:" + i, t("tree.equipment")));
-    if (rigOpen["rig-equipment:" + i]) {
-      var es = sub();
-      es.appendChild(el("p", "meta", t("p.equipmentUnverified")));
-      es.appendChild(branch("rqbm:" + i, t("tree.eqbm")));
-      es.appendChild(leaf("rqparts:" + i, t("tree.eqparts")));
-      es.appendChild(branch("rqpms:" + i, t("tree.eqpms")));
-      list.appendChild(es);
-      if (rigOpen["rqbm:" + i]) {
-        var bs = sub();
-        bs.appendChild(leaf("rqbm:" + i + ":service", t("tree.mservice")));
-        bs.appendChild(leaf("rqbm:" + i + ":parts", t("tree.mparts")));
-        bs.appendChild(leaf("rqbm:" + i + ":operation", t("tree.moperation")));
-        list.appendChild(bs);
+    var equipNode = M.treeFor(DATA)[0].children[i].children[0];
+    function appendNode(target, node) {
+      var label = node.label ? t(node.label) : node.raw;
+      target.appendChild(node.children ? branch(node.id, label) : leaf(node.id, label));
+      if (node.children && rigOpen[node.id]) {
+        var children = sub();
+        node.children.forEach(function (child) { appendNode(children, child); });
+        target.appendChild(children);
       }
-      if (rigOpen["rqpms:" + i]) {
-        var ps = sub();
-        ps.appendChild(leaf("rqsheets:" + i, t("tree.eqsheets")));
-        ps.appendChild(leaf("rqsched:" + i, t("tree.eqsched")));
-        list.appendChild(ps);
-      }
+    }
+    appendNode(list, equipNode);
+    if (rigOpen[equipNode.id] && !M.countFor(DATA, equipNode.id)) {
+      list.querySelector(".fleet-branch-sub").prepend(el("p", "meta", t("p.equipmentUnverified")));
     }
     list.appendChild(branch("rig-crew:" + i, t("tree.crew")));
     if (rigOpen["rig-crew:" + i]) {
@@ -170,7 +162,7 @@
           // the +/− badge toggles; the node body only reveals (his "touch and they appear")
           if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
           if (!expanded[n.id]) expanded[n.id] = true;
-          if (n.id === "root" || n.id.split(":")[0] === "rig" || n.id.split(":")[0] === "rig-equipment") {
+          if (n.id === "root" || n.id.split(":")[0] === "rig" || n.id.split(":")[0] === "rig-equipment" || n.id.split(":")[0] === "eqgrp") {
             current = n.id;
             render();
             return;
@@ -347,6 +339,35 @@
       fc.appendChild(fr);
       p.appendChild(fc);
     }
+    else if (key[0] === "eqgrp" || key[0] === "eqitem") {
+      var gri = +key[2].split("-")[1];
+      var catTitle = key[0] === "eqgrp"
+        ? DATA.rigs[gri].id + " \u00b7 " + (DATA.equipGroups[+key[1]].defaultEngines && DATA.equipGroups[+key[1]].name === "محركات" ? t("tree.engines") : DATA.equipGroups[+key[1]].name)
+        : DATA.equipItems[+key[1]].name;
+      if (key[0] === "eqitem") {
+        p = el("div");
+        p.appendChild(el("h2", "", catTitle));
+        var card = el("div", "card");
+        var values = M.panelRows(DATA, current, t)[0];
+        M.panelHead(current, t).slice(1).forEach(function (label, n) {
+          var field = el("div", "row");
+          field.appendChild(el("span", "", label));
+          field.appendChild(el("b", "", show(values[n + 1])));
+          card.appendChild(field);
+        });
+        p.appendChild(card);
+      }
+      else if (M.panelRecords(DATA, current).length) {
+        p = el("div");
+        p.appendChild(head(catTitle, M.panelRecords(DATA, current).length, t("p.count.rows")));
+        p.appendChild(el("p", "meta", t("p.catSelect")));
+      }
+      else {
+        p = el("div");
+        p.appendChild(el("h2", "", catTitle));
+        p.appendChild(el("p", "meta", t("p.catEmpty")));
+      }
+    }
     else if (RQ_LABEL[key[0]]) {
       p = el("div");
       p.appendChild(el("h2", "", leafTitle(current)));
@@ -378,8 +399,51 @@
     renderMain();
   }
 
+  // Node keys use display indexes. Before replacing rows, map those indexes by
+  // record identity, so a save, rename, or reshuffle cannot move a selection.
+  function remapNode(id, maps) {
+    var p = id.split(":"), kind = p[0];
+    if (p.length === 1) return id;
+    var map = kind === "eqgrp" ? maps.groups : kind === "eqitem" ? maps.items :
+      /^eq/.test(kind) ? maps.equipment : /^(rig|rig-|rq)/.test(kind) ? maps.rigs : null;
+    if (map) {
+      if (map[+p[1]] == null) return null;
+      p[1] = map[+p[1]];
+    }
+    var last = /^rig-(\d+)$/.exec(p[p.length - 1]);
+    if (last) {
+      var rigIndex = maps.rigs[+last[1]];
+      if (rigIndex == null) return null;
+      p[p.length - 1] = "rig-" + rigIndex;
+    }
+    return p.join(":");
+  }
+
+  function indexMap(before, after) {
+    var indexes = new Map();
+    (after || []).forEach(function (row, i) { indexes.set(row.id, i); });
+    return (before || []).map(function (row) { return indexes.get(row.id); });
+  }
+
   window.RigApp = {
-    setData: function (d) { DATA = d; render(); },
+    setData: function (d) {
+      var maps = { rigs: indexMap(DATA.rigs, d.rigs), equipment: indexMap(DATA.equipment, d.equipment),
+        groups: indexMap(DATA.equipGroups, d.equipGroups), items: indexMap(DATA.equipItems, d.equipItems) };
+      function remapOpen(open) {
+        var next = {};
+        Object.keys(open).forEach(function (k) {
+          var key = remapNode(k, maps);
+          if (key) next[key] = open[k];
+        });
+        return next;
+      }
+      current = remapNode(current, maps) || "root";
+      expanded = remapOpen(expanded);
+      rigOpen = remapOpen(rigOpen);
+      focusRig = maps.rigs[focusRig] == null ? -1 : maps.rigs[focusRig];
+      DATA = d;
+      render();
+    },
     getData: function () { return DATA; },
     render: render
   };

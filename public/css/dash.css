@@ -194,3 +194,11 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 .edrow { display: flex; gap: 8px; margin-block-start: 14px; }
 .edmsg { color: #ff9c8a; font-size: 13px; margin-block-start: 10px; min-height: 1em; }
 .authcard { }
+
+@media (max-width: 700px) {
+  .topbar { align-items: stretch; flex-direction: column; gap: 8px; padding: 12px 14px; }
+  .top-side { flex-wrap: wrap; gap: 8px; }
+  #demotag { overflow-wrap: anywhere; }
+  .fleet-branch-sub .fleet-branch-sub { grid-column: 1 / -1; }
+  .fleet-rig { white-space: normal; overflow-wrap: anywhere; }
+}

@@ -62,6 +62,22 @@
       { k: "date", label: "f.date", type: "date" },
       { k: "item", label: "f.item", type: "text" },
       { k: "text", label: "f.text", type: "text" }
+    ],
+    // A named category the editor adds under a rig's Equipment (محركات first).
+    equip_groups: [
+      { k: "name", label: "f.name", type: "text", required: true }
+    ],
+    // One item inside a category. Fields mirror the owner's real documents
+    // (DESCRIPTION / MANUFACTURER / MODEL No. / SERIAL No. / ASSET No.); every
+    // detail field is nullable so a record fills in stages.
+    equip_items: [
+      { k: "name", label: "f.name", type: "text", required: true },
+      { k: "manufacturer", label: "f.manufacturer", type: "text" },
+      { k: "model", label: "f.model", type: "text" },
+      { k: "serial", label: "f.serial", type: "text" },
+      { k: "asset_no", label: "f.asset", type: "text" },
+      { k: "hours", label: "f.rhours", type: "number" },
+      { k: "status", label: "tree.status", type: "select", options: STATUSES, tr: "status." }
     ]
   };
 
@@ -75,7 +91,16 @@
     if (p[0] === "rig" && p.length === 2) return { table: "rigs", base: { id: window.RigApp.getData().rigs[+p[1]].id }, single: true };
     if (p[0] === "rig-onboard" || p[0] === "rig-offrig") return { table: "crew", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
     if (p[0] === "rig-mr") return { table: "mr", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
-    if (p[0] === "rig-equipment") return { table: "equipment", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
+    if (p[0] === "rig-equipment") return { table: "equipment", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel), extra: { table: "equip_groups", base: rig() } };
+    if (p[0] === "eqgrp") {
+      var g = window.RigApp.getData().equipGroups[+p[1]];
+      return { table: "equip_items", base: { grp: g.id }, rows: M.panelRecords(window.RigApp.getData(), panel),
+               extra: { table: "equip_groups", base: { rig: g.rig }, row: g } };
+    }
+    if (p[0] === "eqitem") {
+      var item = window.RigApp.getData().equipItems[+p[1]];
+      return { table: "equip_items", base: { grp: item.grp }, rows: [item], editOnly: true };
+    }
     if (p[0] === "eqbm") return { table: "manuals", base: Object.assign(eq(), { kind: M.MANUAL_KIND[p[2]] }), rows: M.panelRecords(window.RigApp.getData(), panel) };
     if (p[0] === "eqparts") return { table: "parts", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
     if (p[0] === "eqsheets") return { table: "sheets", base: eq(), rows: M.panelRecords(window.RigApp.getData(), panel) };
@@ -252,13 +277,21 @@
     } else {
       var add = el("button", "chip", t("edit.add")); add.type = "button";
       add.addEventListener("click", function () { openEdit(spec, null); });
-      bar.appendChild(add);
+      if (!spec.editOnly) bar.appendChild(add);
       (spec.rows || []).forEach(function (r) {
         var eb = el("button", "chip", t("edit.edit") + " · " + (r.name || r.title || r.part || r.task || r.date || r.id));
         eb.type = "button";
         eb.addEventListener("click", function () { openEdit(spec, r); });
         bar.appendChild(eb);
       });
+    }
+    if (spec.extra) {
+      // Second record kind on the same panel: on Equipment it adds a category,
+      // on a category panel it renames that category.
+      var ex = spec.extra;
+      var xb = el("button", "chip", ex.row ? t("edit.editcat") : t("edit.addcat")); xb.type = "button";
+      xb.addEventListener("click", function () { openEdit({ table: ex.table, base: ex.base || {}, rows: [] }, ex.row || null); });
+      bar.appendChild(xb);
     }
     host.insertBefore(bar, host.firstChild);
   }

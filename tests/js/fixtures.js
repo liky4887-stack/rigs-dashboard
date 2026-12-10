@@ -109,5 +109,19 @@
     mr.push({ date: "2026-12-0" + ((i % 9) + 1), rig: r.id, item: EQUIP[(i + 1) % 4], text: MR_TEXT[i % 4] });
   });
 
-  return { rigs: rigs, crew: crew, equipment: equipment, manuals: manuals, parts: parts, sheets: sheets, sched: sched, mr: mr };
+  // Flexible equipment categories: RD-1 carries a محركات category with two items
+  // (one fully filled, one staged) plus an empty مضخات category. Other rigs have
+  // none, so their empty-shape tests stay valid.
+  var equipGroups = [
+    { id: "g1", rig: "RD-1", name: "محركات" },
+    { id: "g2", rig: "RD-1", name: "مضخات" }
+  ];
+  var equipItems = [
+    { id: "x1", grp: "g1", name: "Rig Generator 1", manufacturer: "Example Works", model: "M-100",
+      serial: "SN-1001", asset_no: "A-01", hours: 1200, status: "Operating" },
+    { id: "x2", grp: "g1", name: "Rig Generator 2", manufacturer: null, model: null,
+      serial: null, asset_no: null, hours: null, status: null }
+  ];
+
+  return { rigs: rigs, crew: crew, equipment: equipment, manuals: manuals, parts: parts, sheets: sheets, sched: sched, mr: mr, equipGroups: equipGroups, equipItems: equipItems };
 });

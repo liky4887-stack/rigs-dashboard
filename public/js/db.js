@@ -12,7 +12,7 @@
   // fails the build if the file changes without this string being refreshed.
   var VENDOR_URL = "public/js/vendor/supabase.umd.js?v=7e292638db9d";
 
-  var TABLES = ["rigs", "crew", "equipment", "manuals", "parts", "sheets", "sched", "mr"];
+  var TABLES = ["rigs", "crew", "equipment", "manuals", "parts", "sheets", "sched", "mr", "equip_groups", "equip_items"];
 
   function configured(cfg) {
     cfg = cfg || (typeof window !== "undefined" ? window.RigConfig : null);
@@ -40,30 +40,70 @@
     return window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   }
 
+  // Natural string compare (digit runs compare numerically): RD-2 sorts before
+  // RD-10. Panels address rigs and equipment by INDEX, so display order must be
+  // deterministic or a refetch would silently move the open panel to another rig.
+  function natCmp(a, b) {
+    var pa = String(a).split(/(\d+)/), pb = String(b).split(/(\d+)/);
+    for (var i = 0; i < pa.length && i < pb.length; i++) {
+      if (pa[i] === pb[i]) continue;
+      var na = /^\d+$/.test(pa[i]) ? +pa[i] : NaN, nb = /^\d+$/.test(pb[i]) ? +pb[i] : NaN;
+      if (!isNaN(na) && !isNaN(nb) && na !== nb) return na < nb ? -1 : 1;
+      return pa[i] < pb[i] ? -1 : 1;
+    }
+    return pa.length - pb.length;
+  }
+
   // DB rows -> the plain data object the model and panels already consume.
   // rig is the rig id text on crew/equipment/mr; eq is the equipment uuid on the
   // equipment child tables. Nulls stay null: unset fields render as "not set".
   function toAppData(t) {
     return {
-      rigs: (t.rigs || []).map(function (r) { return { id: r.id, type: r.type, status: r.status, location: r.location }; }),
+      rigs: (t.rigs || []).map(function (r) { return { id: r.id, type: r.type, status: r.status, location: r.location }; })
+        .sort(function (a, b) { return natCmp(a.id, b.id); }),
       crew: (t.crew || []).map(function (c) { return { id: c.id, rig: c.rig, name: c.name, position: c.position, status: c.status }; }),
-      equipment: (t.equipment || []).map(function (e) { return { id: e.id, rig: e.rig, name: e.name }; }),
+      equipment: (t.equipment || []).map(function (e) { return { id: e.id, rig: e.rig, name: e.name }; })
+        .sort(function (a, b) { return natCmp(a.name || "", b.name || "") || natCmp(a.id, b.id); }),
       manuals: (t.manuals || []).map(function (m) { return { id: m.id, eq: m.eq, kind: m.kind, title: m.title, rev: m.rev, updated: m.updated }; }),
       parts: (t.parts || []).map(function (x) { return { id: x.id, eq: x.eq, part: x.part, qty: x.qty }; }),
       sheets: (t.sheets || []).map(function (x) { return { id: x.id, eq: x.eq, title: x.title, rev: x.rev, updated: x.updated }; }),
       sched: (t.sched || []).map(function (x) { return { id: x.id, eq: x.eq, task: x.task, interval: x.interval_hours, last: x.last, next: x.next }; }),
-      mr: (t.mr || []).map(function (m) { return { id: m.id, rig: m.rig, date: m.date, item: m.item, text: m.text }; })
+      mr: (t.mr || []).map(function (m) { return { id: m.id, rig: m.rig, date: m.date, item: m.item, text: m.text }; }),
+      equipGroups: (t.equip_groups || []).map(function (g) { return { id: g.id, rig: g.rig, name: g.name, defaultEngines: g.default_engines === true }; })
+        .sort(function (a, b) { return Number(b.defaultEngines) - Number(a.defaultEngines) || natCmp(a.name || "", b.name || "") || natCmp(a.id, b.id); }),
+      equipItems: (t.equip_items || []).map(function (x) {
+        return { id: x.id, grp: x.grp, name: x.name, manufacturer: x.manufacturer, model: x.model,
+                 serial: x.serial, asset_no: x.asset_no, hours: x.hours, status: x.status };
+      }).sort(function (a, b) { return natCmp(a.name || "", b.name || "") || natCmp(a.id, b.id); })
     };
+  }
+
+  // Follow the primary key, not page offsets. Deletions or insertions before
+  // the cursor won't shift later pages. Read to an empty page in case the API
+  // has a lower response cap than our requested 999 rows.
+  function fetchTable(client, table) {
+    var records = [];
+    function page(after) {
+      var query = client.from(table).select("*").order("id", { ascending: true }).limit(999);
+      if (after != null) query = query.gt("id", after);
+      return query.then(function (res) {
+        if (res.error) throw res.error;
+        var rows = res.data || [];
+        if (!rows.length) return records;
+        var last = rows[rows.length - 1].id;
+        if (last == null || last === after) throw new Error("invalid pagination cursor: " + table);
+        records.push.apply(records, rows);
+        return page(last);
+      });
+    }
+    return page(null);
   }
 
   function fetchAll(client) {
     var out = {};
     return TABLES.reduce(function (p, table) {
       return p.then(function () {
-        return client.from(table).select("*").then(function (res) {
-          if (res.error) throw res.error;
-          out[table] = res.data || [];
-        });
+        return fetchTable(client, table).then(function (rows) { out[table] = rows; });
       });
     }, Promise.resolve()).then(function () { return toAppData(out); });
   }
@@ -95,5 +135,5 @@
     return out;
   }
 
-  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, fetchAll: fetchAll, saveRow: saveRow };
+  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow };
 });

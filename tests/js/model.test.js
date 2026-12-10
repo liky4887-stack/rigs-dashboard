@@ -19,7 +19,7 @@ test("tree: the root holds the 12 rigs, each with its own complete record (his 2
   ["fleet", "equipment", "crew", "location", "status", "type", "mr"].forEach((id) => assert.ok(!ids.includes('"' + id + '"'), id));
   const leaves = M.leaves(tree);
   // per rig: 6 empty equipment-category leaves + onboard/offrig + location/status/type + mr
-  assert.strictEqual(leaves.length, DATA.rigs.length * 12);
+  assert.strictEqual(leaves.length, DATA.rigs.length * 12 + 3);
   ["rig-onboard:0", "rig-offrig:0", "rig-location:11", "rig-mr:11", "rqbm:0:service", "rqsheets:3", "rqsched:3"].forEach((id) => assert.ok(leaves.includes(id), id));
 });
 
@@ -39,7 +39,7 @@ test("diagram layout: only the root at first, rigs appear when it is pressed", (
 
   // one rig record fully opened: sections, categories and kinds
   const full = M.layout({ root: true, "rig:0": true, "rig-equipment:0": true, "rqbm:0": true, "rqpms:0": true, "rig-crew:0": true }, M.DG, tree);
-  assert.strictEqual(full.nodes.length, 1 + 12 + 6 + 3 + 3 + 2 + 2);
+  assert.strictEqual(full.nodes.length, 1 + 12 + 6 + 3 + 3 + 2 + 2 + 2);
   assert.strictEqual(full.paths.length, full.nodes.length - 1);
   const f = Object.fromEntries(full.nodes.map((n) => [n.id, n]));
   assert.strictEqual(f["rig:0"].y, (f["rig-equipment:0"].y + f["rig-mr:0"].y) / 2);
@@ -140,23 +140,24 @@ test("all 12 rigs open independently without attaching shared sample equipment t
     const panel = "rig-equipment:" + i;
     const open = M.layout({ root: true, ["rig:" + i]: true }, M.DG_COMPACT, tree);
     assert.ok(open.paths.some(e => e.from === "rig:" + i && e.to === panel), rig.id);
-    assert.strictEqual(M.countFor(DATA, panel), 0);
+    assert.strictEqual(M.countFor(DATA, panel), i === 0 ? 2 : 0);
   }
   const scoped = { ...DATA, equipment: DATA.equipment.map((e, i) => i ? e : { ...e, rig: DATA.rigs[11].id }) };
   const scopedDiagram = M.layout({ root: true, "rig:11": true, "rig-equipment:11": true }, M.DG, M.treeFor(scoped));
   assert.ok(scopedDiagram.paths.some(e => e.from === "rig-equipment:11" && e.to === "eq:0:rig-11"));
   assert.strictEqual(M.countFor(scoped, "rig-equipment:11"), 1);
-  assert.strictEqual(M.countFor(scoped, "rig-equipment:0"), 0);
+  assert.strictEqual(M.countFor(scoped, "rig-equipment:0"), 2);
 });
 
 test("each rig's equipment keeps the original category shape, clearly empty, with no copied samples", () => {
   const tree = M.treeFor(DATA);
   tree[0].children.forEach((rigNode, i) => {
     const eq = rigNode.children[0];
-    assert.deepStrictEqual(eq.children.map((n) => n.id), ["rqbm:" + i, "rqparts:" + i, "rqpms:" + i]);
-    assert.deepStrictEqual(eq.children[0].children.map((n) => n.id),
+    const lead = i === 0 ? ["eqgrp:0:rig-0", "eqgrp:1:rig-0"] : [];
+    assert.deepStrictEqual(eq.children.map((n) => n.id), lead.concat(["rqbm:" + i, "rqparts:" + i, "rqpms:" + i]));
+    assert.deepStrictEqual(eq.children[lead.length].children.map((n) => n.id),
       ["rqbm:" + i + ":service", "rqbm:" + i + ":parts", "rqbm:" + i + ":operation"]);
-    assert.deepStrictEqual(eq.children[2].children.map((n) => n.id), ["rqsheets:" + i, "rqsched:" + i]);
+    assert.deepStrictEqual(eq.children[lead.length + 2].children.map((n) => n.id), ["rqsheets:" + i, "rqsched:" + i]);
     assert.ok(!JSON.stringify(eq).includes("EQ-"), "no demo equipment inside a rig");
     assert.deepStrictEqual(rigNode.children[1].children.map((n) => n.id), ["rig-onboard:" + i, "rig-offrig:" + i]);
   });
@@ -179,4 +180,33 @@ test("per-rig crew and maintenance panels come from that rig's own demo records"
   });
   assert.ok(DATA.rigs.some((r, i) => M.countFor(DATA, "rig-onboard:" + i) > 0), "some rig has crew on board");
   assert.ok(DATA.rigs.some((r, i) => M.countFor(DATA, "rig-mr:" + i) > 0), "some rig has maintenance records");
+});
+
+test("flexible categories: a rig's Equipment branch lists each named category with its items as nodes", () => {
+  const tree = M.treeFor(DATA);
+  const rd1 = tree[0].children[0];
+  const eq = rd1.children[0];
+  const engines = eq.children.find((n) => n.id === "eqgrp:0:rig-0");
+  assert.strictEqual(engines.raw, "محركات"); // stored values stay as entered
+  assert.deepStrictEqual(engines.children.map((n) => [n.id, n.raw]),
+    [["eqitem:0:rig-0", "Rig Generator 1"], ["eqitem:1:rig-0", "Rig Generator 2"]]);
+  const pumps = eq.children.find((n) => n.id === "eqgrp:1:rig-0");
+  assert.strictEqual(pumps.raw, "مضخات");
+  assert.strictEqual(pumps.children, undefined); // empty category: a node, no fake items
+  // No zero badges (empty = missing records, not verified empty); filled category counts its items
+  assert.strictEqual(M.countFor(DATA, "eqgrp:0:rig-0"), 2);
+  assert.strictEqual(M.countFor(DATA, "eqgrp:1:rig-0"), 0);
+});
+
+test("category panels: records, rows and head come from the category's own items, staged nulls pass through", () => {
+  const t = (k) => I.t("en", k);
+  const recs = M.panelRecords(DATA, "eqgrp:0:rig-0");
+  assert.strictEqual(recs.length, 2);
+  const rows = M.panelRows(DATA, "eqgrp:0:rig-0", t);
+  assert.deepStrictEqual(rows[0], ["Rig Generator 1", "Example Works", "M-100", "SN-1001", "A-01", "1200", I.t("en", "status.Operating")]);
+  assert.deepStrictEqual(rows[1], ["Rig Generator 2", null, null, null, null, null, null]); // staged fill
+  const head = M.panelHead("eqgrp:0:rig-0", t);
+  assert.strictEqual(head.length, rows[0].length);
+  // A single item node shows that one record
+  assert.deepStrictEqual(M.panelRecords(DATA, "eqitem:1:rig-0").map((x) => x.name), ["Rig Generator 2"]);
 });
