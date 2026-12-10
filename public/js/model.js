@@ -11,22 +11,34 @@
   // maintenance sheets and the preventative maintenance schedule. Full phrases, never
   // "PMS". Equipment nodes carry raw data names (stored values stay as entered).
   function treeFor(data) {
-    var eqKids = data.equipment.map(function (e, i) {
-      return { id: "eq:" + i, raw: e.name, children: [
-        { id: "eqbm:" + i, label: "tree.eqbm", children: [
-          { id: "eqbm:" + i + ":service", label: "tree.mservice" },
-          { id: "eqbm:" + i + ":parts", label: "tree.mparts" },
-          { id: "eqbm:" + i + ":operation", label: "tree.moperation" }
+    function equipmentNode(e, i, scope) {
+      var suffix = scope ? ":" + scope : "";
+      return { id: "eq:" + i + suffix, raw: e.name, children: [
+        { id: "eqbm:" + i + suffix, label: "tree.eqbm", children: [
+          { id: "eqbm:" + i + ":service" + suffix, label: "tree.mservice" },
+          { id: "eqbm:" + i + ":parts" + suffix, label: "tree.mparts" },
+          { id: "eqbm:" + i + ":operation" + suffix, label: "tree.moperation" }
         ] },
-        { id: "eqparts:" + i, label: "tree.eqparts" },
-        { id: "eqpms:" + i, label: "tree.eqpms", children: [
-          { id: "eqsheets:" + i, label: "tree.eqsheets" },
-          { id: "eqsched:" + i, label: "tree.eqsched" }
+        { id: "eqparts:" + i + suffix, label: "tree.eqparts" },
+        { id: "eqpms:" + i + suffix, label: "tree.eqpms", children: [
+          { id: "eqsheets:" + i + suffix, label: "tree.eqsheets" },
+          { id: "eqsched:" + i + suffix, label: "tree.eqsched" }
         ] }
       ] };
+    }
+    var eqKids = data.equipment.map(function (e, i) { return equipmentNode(e, i); });
+    var rigKids = data.rigs.map(function (rig, i) {
+      var mine = [];
+      data.equipment.forEach(function (e, j) {
+        if (e.rig === rig.id) mine.push(equipmentNode(e, j, "rig-" + i));
+      });
+      var equipment = { id: "rig-equipment:" + i, label: "tree.equipment" };
+      if (mine.length) equipment.children = mine;
+      return { id: "rig:" + i, raw: rig.id, children: [equipment] };
     });
     return [
       { id: "root", label: "tree.root", children: [
+        { id: "fleet", label: "tree.fleet", children: rigKids },
         { id: "equipment", label: "tree.equipment", children: eqKids },
         { id: "crew", label: "tree.crew", children: [
           { id: "onboard", label: "tree.onboard" },
@@ -53,9 +65,9 @@
   // thing appears, not a sidebar). Pure geometry so node tests can lock it.
   // DW overrides the node width per depth so the long full phrases ("Preventative
   // maintenance system/schedule") fit on two lines with space around the glyphs.
-  var DG = { W: 170, H: 46, LEVEL: 60, ROW: 16, PAD: 24, DW: [170, 170, 170, 250, 220] };
+  var DG = { W: 170, H: 46, LEVEL: 60, ROW: 16, PAD: 24, DW: [170, 170, 170, 250, 220, 250, 220] };
   // phones: same widths tuned down to the 11.5px compact font; everything else scrolls
-  var DG_COMPACT = { W: 170, H: 46, LEVEL: 40, ROW: 12, PAD: 14, DW: [170, 170, 170, 240, 220] };
+  var DG_COMPACT = { W: 170, H: 46, LEVEL: 40, ROW: 12, PAD: 14, DW: [170, 170, 170, 240, 220, 240, 220] };
 
   function layout(expanded, opts, tree) {
     var G = opts || DG;
@@ -71,7 +83,7 @@
       var open = !!expanded[node.id];
       var entry = { id: node.id, label: node.label, raw: node.raw, depth: depth, branch: !!node.children, open: open, x: center[depth], y: 0, w: colW(depth) };
       nodes.push(entry);
-      if (node.children && open) {
+      if (node.children && node.children.length && open) {
         node.children.forEach(function (ch) { place(ch, depth + 1, entry); });
         // midpoint of the direct children's centers
         var kids = nodes.slice(nodes.indexOf(entry) + 1).filter(function (n) { return n.depth === depth + 1; });
@@ -148,7 +160,7 @@
   }
 
   function countFor(data, panel) {
-    if (panel === "root") return data.rigs.length;
+    if (panel === "root" || panel === "fleet") return data.rigs.length;
     if (panel === "equipment") return data.equipment.length;
     if (panel === "crew") return data.crew.length;
     if (panel === "onboard") return crewOn(data.crew).length;
@@ -158,6 +170,9 @@
     if (panel === "status") return groupBy(data.rigs, "status").length;
     if (panel === "type") return groupBy(data.rigs, "type").length;
     var p = panel.split(":");
+    if ((p[0] === "rig" || p[0] === "rig-equipment") && data.rigs[+p[1]]) {
+      return data.equipment.filter(function (e) { return e.rig === data.rigs[+p[1]].id; }).length;
+    }
     if (p.length > 1 && data.equipment[+p[1]]) {
       var id = data.equipment[+p[1]].id;
       var man = data.manuals.filter(function (m) { return m.eq === id; });

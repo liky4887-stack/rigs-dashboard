@@ -65,7 +65,15 @@
           // the +/− badge toggles; the node body only reveals (his "touch and they appear")
           if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
           if (!expanded[n.id]) expanded[n.id] = true;
-          if (n.id === "root") { current = "root"; render(); return; }
+          if (n.id === "root" || n.id === "fleet" || n.id.split(":")[0] === "rig" || n.id.split(":")[0] === "rig-equipment") {
+            current = n.id;
+            render();
+            if (n.id === "fleet" && window.matchMedia("(max-width: 700px)").matches) {
+              var firstRig = document.querySelector('.dg-node[data-node^="rig:"]');
+              if (firstRig) firstRig.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
+            return;
+          }
           renderDiagram();
           return;
         }
@@ -103,11 +111,12 @@
 
   function statusPill(s) { return el("span", "pill st-" + s, t("status." + s)); }
 
-  function panelRoot() {
+  function panelRoot(rig) {
     var w = el("div");
-    w.appendChild(head(t("p.rigs"), DATA.rigs.length, t("p.count.rigs")));
+    var list = rig ? [rig] : DATA.rigs;
+    w.appendChild(head(rig ? rig.id : t("p.rigs"), list.length, t("p.count.rigs")));
     var grid = el("div", "cards");
-    DATA.rigs.forEach(function (r) {
+    list.forEach(function (r) {
       var c = el("div", "card");
       var h = el("h3");
       h.appendChild(el("span", "", r.id));
@@ -200,7 +209,16 @@
     var host = document.getElementById("main");
     host.textContent = "";
     var p;
-    if (current === "root") p = panelRoot();
+    var key = current.split(":");
+    if (current === "root" || current === "fleet") p = panelRoot();
+    else if (key[0] === "rig") p = panelRoot(DATA.rigs[+key[1]]);
+    else if (key[0] === "rig-equipment") {
+      var rig = DATA.rigs[+key[1]];
+      var count = M.countFor(DATA, current);
+      p = el("div");
+      p.appendChild(head(rig.id + " · " + t("tree.equipment"), count, t("p.count.rows")));
+      p.appendChild(el("p", "meta", t(count ? "p.equipmentSelect" : "p.equipmentUnverified")));
+    }
     else if (current === "onboard") p = panelOnboard();
     else if (current === "location") p = panelGroupList("location", t("tree.location"), null);
     else if (current === "status") p = panelGroupList("status", t("tree.status"), "status.");

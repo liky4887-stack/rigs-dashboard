@@ -33,3 +33,8 @@ python -m unittest discover -s tests -t .
 CI (`ci.yml`) runs both suites, then serves the build and screenshots every tree panel in
 Arabic and English (artifact `screenshots`). A claim is UNVERIFIED until the Actions run
 page of the same SHA shows it.
+
+The All 12 rigs branch opens one diagram node per demo rig. Each rig opens its
+own equipment section. The shared equipment samples remain under Equipment and
+are not assigned to a specific rig without a verified roster. The individual
+rig sections show an explicit empty state until rig-specific records exist.
