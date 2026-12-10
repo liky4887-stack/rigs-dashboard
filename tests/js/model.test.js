@@ -21,7 +21,8 @@ test("tree matches the owner's sketch + Hamza's 2026-12-10 equipment direction",
   });
   assert.deepStrictEqual(root.children[2].children.map((n) => n.id), ["onboard", "offrig"]);
   const leaves = M.leaves(tree);
-  assert.strictEqual(leaves.length, DATA.equipment.length * 6 + 6 + DATA.rigs.length);
+  // per rig: 6 empty equipment-category leaves + onboard/offrig + location/status/type + mr
+  assert.strictEqual(leaves.length, DATA.equipment.length * 6 + 6 + DATA.rigs.length * 12);
   ["onboard", "offrig", "location", "status", "type", "mr"].forEach((id) => assert.ok(leaves.includes(id)));
 });
 
@@ -150,4 +151,40 @@ test("all 12 rigs open independently without attaching shared sample equipment t
   assert.ok(scopedDiagram.paths.some(e => e.from === "rig-equipment:11" && e.to === "eq:0:rig-11"));
   assert.strictEqual(M.countFor(scoped, "rig-equipment:11"), 1);
   assert.strictEqual(M.countFor(scoped, "rig-equipment:0"), 0);
+});
+
+test("each rig mirrors the original diagram structure with clearly empty equipment categories", () => {
+  const tree = M.treeFor(DATA);
+  const fleet = tree[0].children[0];
+  fleet.children.forEach((rigNode, i) => {
+    assert.deepStrictEqual(rigNode.children.map((n) => n.id),
+      ["rig-equipment:" + i, "rig-crew:" + i, "rig-location:" + i, "rig-status:" + i, "rig-type:" + i, "rig-mr:" + i]);
+    const eq = rigNode.children[0];
+    // same category skeleton as a real equipment item, but no copied sample equipment
+    assert.deepStrictEqual(eq.children.map((n) => n.id), ["rqbm:" + i, "rqparts:" + i, "rqpms:" + i]);
+    assert.deepStrictEqual(eq.children[0].children.map((n) => n.id),
+      ["rqbm:" + i + ":service", "rqbm:" + i + ":parts", "rqbm:" + i + ":operation"]);
+    assert.deepStrictEqual(eq.children[2].children.map((n) => n.id), ["rqsheets:" + i, "rqsched:" + i]);
+    assert.ok(!JSON.stringify(eq).includes("EQ-"), "no demo equipment inside a rig");
+    assert.deepStrictEqual(rigNode.children[1].children.map((n) => n.id), ["rig-onboard:" + i, "rig-offrig:" + i]);
+  });
+});
+
+test("per-rig crew and maintenance panels come from that rig's own demo records", () => {
+  const t = (k) => I.t("en", k);
+  DATA.rigs.forEach((r, i) => {
+    const on = DATA.crew.filter((c) => c.rig === r.id && c.status === "On board");
+    const off = DATA.crew.filter((c) => c.rig === r.id && c.status === "Off rig");
+    assert.strictEqual(M.countFor(DATA, "rig-onboard:" + i), on.length);
+    assert.strictEqual(M.countFor(DATA, "rig-offrig:" + i), off.length);
+    assert.strictEqual(M.countFor(DATA, "rig-crew:" + i), on.length + off.length);
+    assert.strictEqual(M.countFor(DATA, "rig-mr:" + i), DATA.mr.filter((m) => m.rig === r.id).length);
+    for (const panel of ["rig-onboard:" + i, "rig-offrig:" + i, "rig-mr:" + i]) {
+      const rows = M.panelRows(DATA, panel, t);
+      assert.strictEqual(rows.length, M.countFor(DATA, panel), panel);
+      if (rows.length) assert.strictEqual(M.panelHead(panel, t).length, rows[0].length, panel + " head/row width");
+    }
+  });
+  assert.ok(DATA.rigs.some((r, i) => M.countFor(DATA, "rig-onboard:" + i) > 0), "some rig has crew on board");
+  assert.ok(DATA.rigs.some((r, i) => M.countFor(DATA, "rig-mr:" + i) > 0), "some rig has maintenance records");
 });

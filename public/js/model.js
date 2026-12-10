@@ -34,7 +34,33 @@
       });
       var equipment = { id: "rig-equipment:" + i, label: "tree.equipment" };
       if (mine.length) equipment.children = mine;
-      return { id: "rig:" + i, raw: rig.id, children: [equipment] };
+      else {
+        // No verified rig equipment: keep the original branching shape (his 2026-12-10
+        // "same picture exactly" voice) as empty rq* categories, never copied samples.
+        equipment.children = [
+          { id: "rqbm:" + i, label: "tree.eqbm", children: [
+            { id: "rqbm:" + i + ":service", label: "tree.mservice" },
+            { id: "rqbm:" + i + ":parts", label: "tree.mparts" },
+            { id: "rqbm:" + i + ":operation", label: "tree.moperation" }
+          ] },
+          { id: "rqparts:" + i, label: "tree.eqparts" },
+          { id: "rqpms:" + i, label: "tree.eqpms", children: [
+            { id: "rqsheets:" + i, label: "tree.eqsheets" },
+            { id: "rqsched:" + i, label: "tree.eqsched" }
+          ] }
+        ];
+      }
+      return { id: "rig:" + i, raw: rig.id, children: [
+        equipment,
+        { id: "rig-crew:" + i, label: "tree.crew", children: [
+          { id: "rig-onboard:" + i, label: "tree.onboard" },
+          { id: "rig-offrig:" + i, label: "tree.offrig" }
+        ] },
+        { id: "rig-location:" + i, label: "tree.location" },
+        { id: "rig-status:" + i, label: "tree.status" },
+        { id: "rig-type:" + i, label: "tree.type" },
+        { id: "rig-mr:" + i, label: "tree.mr" }
+      ] };
     });
     return [
       { id: "root", label: "tree.root", children: [
@@ -144,6 +170,13 @@
       .map(function (x) { return [x.title, x.rev, x.updated]; });
     if (p[0] === "eqsched") return data.sched.filter(function (x) { return x.eq === eqId(data, p[1]); })
       .map(function (x) { return [x.task, x.interval + " " + t("f.hours"), x.last, x.next]; });
+    if (p[0] === "rig-onboard" || p[0] === "rig-offrig") {
+      var want = p[0] === "rig-onboard" ? "On board" : "Off rig";
+      return data.crew.filter(function (c) { return c.rig === data.rigs[+p[1]].id && c.status === want; })
+        .map(function (c) { return [c.name, c.position]; });
+    }
+    if (p[0] === "rig-mr") return data.mr.filter(function (m) { return m.rig === data.rigs[+p[1]].id; })
+      .map(function (m) { return [m.date, m.item, m.text]; });
     if (panel === "offrig") return crewOff(data.crew).map(function (c) { return [c.name, c.position, c.rig]; });
     if (panel === "mr") return data.mr.map(function (m) { return [m.date, m.rig, m.item, m.text]; });
     return [];
@@ -154,6 +187,8 @@
     if (p[0] === "eqbm" || p[0] === "eqsheets") return [t("f.title"), t("f.rev"), t("f.updated")];
     if (p[0] === "eqparts") return [t("f.part"), t("f.qty")];
     if (p[0] === "eqsched") return [t("f.task"), t("f.interval"), t("f.last"), t("f.next")];
+    if (p[0] === "rig-onboard" || p[0] === "rig-offrig") return [t("f.name"), t("f.position")];
+    if (p[0] === "rig-mr") return [t("f.date"), t("f.item"), t("f.text")];
     if (panel === "offrig") return [t("f.name"), t("f.position"), t("f.home")];
     if (panel === "mr") return [t("f.date"), t("f.rig"), t("f.item"), t("f.text")];
     return [];
@@ -173,6 +208,17 @@
     if ((p[0] === "rig" || p[0] === "rig-equipment") && data.rigs[+p[1]]) {
       return data.equipment.filter(function (e) { return e.rig === data.rigs[+p[1]].id; }).length;
     }
+    if (p[0] === "rig-crew" && data.rigs[+p[1]]) {
+      return data.crew.filter(function (c) { return c.rig === data.rigs[+p[1]].id; }).length;
+    }
+    if ((p[0] === "rig-onboard" || p[0] === "rig-offrig") && data.rigs[+p[1]]) {
+      var want = p[0] === "rig-onboard" ? "On board" : "Off rig";
+      return data.crew.filter(function (c) { return c.rig === data.rigs[+p[1]].id && c.status === want; }).length;
+    }
+    if (p[0] === "rig-mr" && data.rigs[+p[1]]) {
+      return data.mr.filter(function (m) { return m.rig === data.rigs[+p[1]].id; }).length;
+    }
+    if ((p[0] === "rig-location" || p[0] === "rig-status" || p[0] === "rig-type") && data.rigs[+p[1]]) return 1;
     if (p.length > 1 && data.equipment[+p[1]]) {
       var id = data.equipment[+p[1]].id;
       var man = data.manuals.filter(function (m) { return m.eq === id; });
