@@ -8,6 +8,23 @@ const BASE = process.env.BASE || "http://127.0.0.1:8000";
 const OUT = process.env.OUT || "screenshots";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const debug = [];
+// Configured builds (real Supabase URL in config.js) must show the sign-in chip
+// signed out, with empty templates and no edit controls; template builds (empty
+// config) must show no chip. A signed-out mock keeps CI off the live project.
+const CONFIGURED = /supabaseUrl:\s*"https?:/.test(fs.readFileSync("public/js/config.js", "utf8"));
+const SIGNED_OUT_MOCK = () => {
+  const ok = (data) => Promise.resolve({ data, error: null });
+  const tb = (p, extra) => Object.assign({ then: (f) => p.then(f) }, extra || {});
+  window.RigDbMock = {
+    auth: {
+      getSession: () => ok({ session: null }),
+      signInWithPassword: () => ok({ session: null, error: null }),
+      signOut: () => ok({})
+    },
+    from: () => ({ select: () => tb(ok([]), { eq: () => ok([]) }) }),
+    rpc: () => ok({})
+  };
+};
 
 // Empty templates only (owner's 2026-12-10 15:56 voice): rig shells exist, every
 // content field is "not set", categories carry the missing-data label.
@@ -49,6 +66,7 @@ const shotName = (id) => id.replace(/:/g, "_");
     await sleep(300);
   };
   try {
+    if (CONFIGURED) await page.evaluateOnNewDocument(SIGNED_OUT_MOCK);
     await page.goto(BASE + "/index.html", { waitUntil: "networkidle2" });
     await page.waitForSelector(".dg-node", { timeout: 20000 });
     await sleep(600);
@@ -60,8 +78,14 @@ const shotName = (id) => id.replace(/:/g, "_");
       if (langRound === "en") { await page.click("#langbtn"); await sleep(400); }
       // initial state: only the root node, nothing else visible (his "not everything at first")
       if (langRound === "ar") {
-        if (await page.evaluate(() => !!document.getElementById("authbtn")))
+        const authChip = await page.evaluate(() => !!document.getElementById("authbtn"));
+        if (CONFIGURED) {
+          if (!authChip) throw new Error("configured mode must show the sign-in chip");
+          if (await page.evaluate(() => !!document.querySelector(".edbar")))
+            throw new Error("signed-out visitor must not see edit controls");
+        } else if (authChip) {
           throw new Error("template mode must not show a sign-in chip");
+        }
         const tagTxt = await page.evaluate(() => document.getElementById("demotag").textContent);
         if (!/قوالب فارغة/.test(tagTxt)) throw new Error("template tag missing, got: " + tagTxt);
         const n = await nodeCount();
