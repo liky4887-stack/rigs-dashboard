@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers Builds runs `npx wrangler deploy`; declare the static site
+  // (this directory) so the deploy finds the same files GitHub Pages serves.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "rigs-dashboard",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    "directory": "./"
+  }
+}
