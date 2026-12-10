@@ -61,6 +61,10 @@
         var chip = el("button", "chip fleet-rig" + (n.children ? " fleet-branch" : "") + (current === n.id ? " on" : ""), label);
         chip.type = "button";
         chip.dataset.node = n.id;
+        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(n.id)) {
+          chip.classList.add("equipment-nav");
+          if (current === n.id) chip.setAttribute("aria-current", "true");
+        }
         if (n.children) chip.setAttribute("aria-expanded", String(open));
         var count = M.countFor(DATA, n.id);
         if (count) chip.appendChild(el("span", "tcount", String(count)));
@@ -328,7 +332,7 @@
       p = el("div");
       p.appendChild(el("h2", "", leafTitle(current)));
       p.appendChild(el("p", "meta", t("p.equipmentUnverified")));
-      var openEquipment = el("button", "chip", t("p.openEquipment"));
+      var openEquipment = el("button", "chip gold-action equipment-cta", t("p.openEquipment"));
       openEquipment.type = "button";
       openEquipment.addEventListener("click", function () { current = "rig-equipment:" + key[1]; render(); });
       p.appendChild(openEquipment);
