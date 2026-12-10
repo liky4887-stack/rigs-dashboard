@@ -3,6 +3,10 @@
   var M = window.DashModel, I = window.DashI18n, DATA = window.DemoData;
   var lang = "ar";
   var current = "root";
+  // His 2026-12-10 voice: a map diagram, touch a node and its children appear.
+  // Only the root shows at first.
+  var expanded = {};
+  var SVGNS = "http://www.w3.org/2000/svg";
 
   function t(k) { return I.t(lang, k); }
   function el(tag, cls, txt) {
@@ -12,39 +16,65 @@
     return n;
   }
 
-  function renderTree() {
-    var host = document.getElementById("tree");
+  function dgOpts() {
+    return window.matchMedia && window.matchMedia("(max-width: 700px)").matches ? M.DG_COMPACT : M.DG;
+  }
+
+  function updateCue() {
+    var wrap = document.getElementById("dgwrap");
+    // 24px slack: the layout's own right padding (14px) should not keep the cue alive
+    var more = wrap.scrollWidth - wrap.scrollLeft > wrap.clientWidth + 24;
+    document.getElementById("dgcue").hidden = !more;
+    wrap.classList.toggle("more", more);
+  }
+
+  function renderDiagram() {
+    var host = document.getElementById("diagram");
     host.textContent = "";
-    function build(node, into) {
-      var li = el("li", "tnode");
-      var b = el("button", "tbtn" + (node.children ? " branch" : "") + (current === node.id ? " on" : ""));
-      b.setAttribute("data-node", node.id);
-      b.appendChild(el("span", "", t(node.label)));
-      var c = M.countFor(DATA, node.id);
-      b.appendChild(el("span", "tcount", String(c)));
-      b.addEventListener("click", function () { current = node.id; render(); });
-      li.appendChild(b);
-      if (node.children) {
-        var ul = el("ul");
-        node.children.forEach(function (ch) { build(ch, ul); });
-        li.appendChild(ul);
-      }
-      into.appendChild(li);
-    }
-    var root = el("ul");
-    M.TREE[0].children.forEach(function (n) { build(n, root); });
-    // root row itself is the "all rigs" panel
-    var top = el("ul");
-    var li = el("li", "tnode");
-    var b = el("button", "tbtn" + (current === "root" ? " on" : ""));
-    b.setAttribute("data-node", "root");
-    b.appendChild(el("span", "", t("tree.root")));
-    b.appendChild(el("span", "tcount", String(M.countFor(DATA, "root"))));
-    b.addEventListener("click", function () { current = "root"; render(); });
-    li.appendChild(b);
-    top.appendChild(li);
-    host.appendChild(top);
-    host.appendChild(root);
+    var G = dgOpts();
+    var lay = M.layout(expanded, G, M.treeFor(DATA));
+    // explicit size so the pane scrolls sideways to every node on a phone
+    host.style.width = lay.width + "px";
+    host.style.minWidth = "100%";
+    host.style.minHeight = lay.height + "px";
+    var svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("width", lay.width);
+    svg.setAttribute("height", lay.height);
+    svg.setAttribute("viewBox", "0 0 " + lay.width + " " + lay.height);
+    svg.setAttribute("class", "dg-edges");
+    lay.paths.forEach(function (p) {
+      var path = document.createElementNS(SVGNS, "path");
+      path.setAttribute("d", p.d);
+      path.setAttribute("class", "dg-edge");
+      svg.appendChild(path);
+    });
+    host.appendChild(svg);
+    lay.nodes.forEach(function (n) {
+      var b = el("button", "dg-node" + (n.branch ? " branch" : "") + (current === n.id ? " on" : ""));
+      b.setAttribute("data-node", n.id);
+      b.style.left = (n.x - n.w / 2) + "px";
+      b.style.top = (n.y - G.H / 2) + "px";
+      b.style.width = n.w + "px";
+      b.style.height = G.H + "px";
+      if (n.branch) b.appendChild(el("span", "dg-plus", n.open ? "−" : "+"));
+      // equipment nodes carry raw data names (stored values stay as entered)
+      b.appendChild(el("span", "dg-label", n.raw ? n.raw : t(n.label)));
+      b.appendChild(el("span", "tcount", String(M.countFor(DATA, n.id))));
+      b.addEventListener("click", function (ev) {
+        if (n.branch) {
+          // the +/− badge toggles; the node body only reveals (his "touch and they appear")
+          if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
+          if (!expanded[n.id]) expanded[n.id] = true;
+          if (n.id === "root") { current = "root"; render(); return; }
+          renderDiagram();
+          return;
+        }
+        current = n.id;
+        render();
+      });
+      host.appendChild(b);
+    });
+    updateCue();
   }
 
   function head(title, count, unit) {
@@ -125,9 +155,11 @@
     return w;
   }
 
-  function panelOnboardBody() {
+  function panelOnboard() {
     var w = el("div");
-    M.groupBy(M.crewOn(DATA.crew), "rig").forEach(function (g) {
+    var on = M.crewOn(DATA.crew);
+    w.appendChild(head(t("p.crewOn"), on.length, t("p.count.people")));
+    M.groupBy(on, "rig").forEach(function (g) {
       var gd = el("div", "group");
       var h = el("h3");
       h.appendChild(el("span", "", g.key));
@@ -146,14 +178,6 @@
     return w;
   }
 
-  function panelOnboard() {
-    var w = el("div");
-    var on = M.crewOn(DATA.crew);
-    w.appendChild(head(t("p.crewOn"), on.length, t("p.count.people")));
-    w.appendChild(panelOnboardBody());
-    return w;
-  }
-
   function panelTable(panel, title, unit) {
     var w = el("div");
     var rows = M.panelRows(DATA, panel, t);
@@ -162,19 +186,14 @@
     return w;
   }
 
-  function panelBranch(kids) {
-    var w = el("div");
-    kids.forEach(function (k) {
-      var gd = el("div", "group");
-      var h = el("h3");
-      h.appendChild(el("span", "", t("tree." + k)));
-      h.appendChild(el("span", "tcount", String(M.countFor(DATA, k))));
-      gd.appendChild(h);
-      if (k === "onboard") gd.appendChild(panelOnboardBody());
-      else gd.appendChild(table(M.panelHead(k, t), M.panelRows(DATA, k, t)));
-      w.appendChild(gd);
-    });
-    return w;
+  function leafTitle(id) {
+    var p = id.split(":");
+    if (p.length > 1 && DATA.equipment[+p[1]]) {
+      var name = DATA.equipment[+p[1]].name;
+      if (p[0] === "eqbm") return name + " - " + t("tree.m" + p[2]);
+      return name + " - " + t("tree." + p[0]);
+    }
+    return t("tree." + id);
   }
 
   function renderMain() {
@@ -182,13 +201,11 @@
     host.textContent = "";
     var p;
     if (current === "root") p = panelRoot();
-    else if (current === "equipment") p = panelBranch(["books", "parts", "pms"]);
-    else if (current === "crew") p = panelBranch(["onboard", "offrig"]);
     else if (current === "onboard") p = panelOnboard();
     else if (current === "location") p = panelGroupList("location", t("tree.location"), null);
     else if (current === "status") p = panelGroupList("status", t("tree.status"), "status.");
     else if (current === "type") p = panelGroupList("type", t("tree.type"), "type.");
-    else p = panelTable(current, t("tree." + current), current === "offrig" ? t("p.count.people") : t("p.count.rows"));
+    else p = panelTable(current, leafTitle(current), current === "offrig" ? t("p.count.people") : t("p.count.rows"));
     host.appendChild(p);
   }
 
@@ -204,7 +221,7 @@
 
   function render() {
     renderChrome();
-    renderTree();
+    renderDiagram();
     renderMain();
   }
 
@@ -212,5 +229,11 @@
     lang = lang === "ar" ? "en" : "ar";
     render();
   });
+  var rsz;
+  window.addEventListener("resize", function () {
+    clearTimeout(rsz);
+    rsz = setTimeout(renderDiagram, 150);
+  });
+  document.getElementById("dgwrap").addEventListener("scroll", updateCue);
   render();
 })();
