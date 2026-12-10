@@ -113,11 +113,25 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
     await mob.screenshot({ path: OUT + "/mob-initial-ar.png" });
     await tapNode("root");
     await tapNode("equipment");
+    // swipe cue appears once children sit past the edge (3 levels overflow a 390px phone)
+    const cueOn = await mob.evaluate(() => !document.getElementById("dgcue").hidden);
+    debug.push("mobile swipe cue after opening equipment " + cueOn);
+    if (!cueOn) throw new Error("mobile: swipe cue missing while the diagram overflows");
+    const labelFit = await mob.evaluate(() => {
+      const n = document.querySelector('.dg-node[data-node="mr"]');
+      const l = n && n.querySelector(".dg-label");
+      return n && l && l.scrollHeight <= l.clientHeight + 2 && n.scrollHeight <= n.clientHeight + 2;
+    });
+    debug.push("mobile mr label fits " + labelFit);
+    if (!labelFit) throw new Error("mobile: MR History label spills out of its node");
     await tapNode("manuals");
     await mob.screenshot({ path: OUT + "/mob-open-manuals-ar.png" });
     await tapNode("mservice");
     const mobTxt = await mob.evaluate(() => document.querySelector(".main").innerText);
     if (!/دليل صيانة/.test(mobTxt)) throw new Error("mobile: service manuals panel did not open after the full touch path");
+    const cueOff = await mob.evaluate(() => document.getElementById("dgcue").hidden);
+    debug.push("mobile swipe cue hidden at the end " + cueOff);
+    if (!cueOff) throw new Error("mobile: swipe cue still showing after scrolling to the end");
     await mob.screenshot({ path: OUT + "/mob-mservice-ar.png" });
     // English on the phone too
     await mob.tap("#langbtn");

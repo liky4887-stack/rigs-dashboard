@@ -20,6 +20,14 @@
     return window.matchMedia && window.matchMedia("(max-width: 700px)").matches ? M.DG_COMPACT : M.DG;
   }
 
+  function updateCue() {
+    var wrap = document.getElementById("dgwrap");
+    // 24px slack: the layout's own right padding (14px) should not keep the cue alive
+    var more = wrap.scrollWidth - wrap.scrollLeft > wrap.clientWidth + 24;
+    document.getElementById("dgcue").hidden = !more;
+    wrap.classList.toggle("more", more);
+  }
+
   function renderDiagram() {
     var host = document.getElementById("diagram");
     host.textContent = "";
@@ -65,6 +73,7 @@
       });
       host.appendChild(b);
     });
+    updateCue();
   }
 
   function head(title, count, unit) {
@@ -214,5 +223,6 @@
     clearTimeout(rsz);
     rsz = setTimeout(renderDiagram, 150);
   });
+  document.getElementById("dgwrap").addEventListener("scroll", updateCue);
   render();
 })();
