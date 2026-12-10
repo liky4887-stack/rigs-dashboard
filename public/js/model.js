@@ -10,6 +10,23 @@
   // parts in stock, and its preventative maintenance system, split into preventative
   // maintenance sheets and the preventative maintenance schedule. Full phrases, never
   // "PMS". Equipment nodes carry raw data names (stored values stay as entered).
+  // No verified rig equipment: keep the original branching shape (his 2026-12-10
+  // "same picture exactly" voice) as empty rq* categories, never copied samples.
+  function rqShape(i) {
+    return [
+      { id: "rqbm:" + i, label: "tree.eqbm", children: [
+        { id: "rqbm:" + i + ":service", label: "tree.mservice" },
+        { id: "rqbm:" + i + ":parts", label: "tree.mparts" },
+        { id: "rqbm:" + i + ":operation", label: "tree.moperation" }
+      ] },
+      { id: "rqparts:" + i, label: "tree.eqparts" },
+      { id: "rqpms:" + i, label: "tree.eqpms", children: [
+        { id: "rqsheets:" + i, label: "tree.eqsheets" },
+        { id: "rqsched:" + i, label: "tree.eqsched" }
+      ] }
+    ];
+  }
+
   function treeFor(data) {
     function equipmentNode(e, scope) {
       var i = e.id;
@@ -32,24 +49,24 @@
       data.equipment.forEach(function (e) {
         if (e.rig === rig.id) mine.push(equipmentNode(e, "rig-" + i));
       });
+      // Named equipment categories (owner 2026-12-10: "خلّيها مرنة نقدر نضيف"): the
+      // editor adds any category (محركات is seeded first), each holding its own
+      // items; an item node opens that item's detail record. Category names are
+      // stored values, shown as entered.
+      var groups = [];
+      (data.equipGroups || []).forEach(function (g, gi) {
+        if (g.rig !== rig.id) return;
+        var items = [];
+        (data.equipItems || []).forEach(function (x, xi) {
+          if (x.grp === g.id) items.push({ id: "eqitem:" + xi + ":rig-" + i, raw: x.name });
+        });
+        var gn = { id: "eqgrp:" + gi + ":rig-" + i, raw: g.name };
+        if (g.defaultEngines && g.name === "محركات") { gn.label = "tree.engines"; delete gn.raw; }
+        if (items.length) gn.children = items;
+        groups.push(gn);
+      });
       var equipment = { id: "rig-equipment:" + i, label: "tree.equipment" };
-      if (mine.length) equipment.children = mine;
-      else {
-        // No verified rig equipment: keep the original branching shape (his 2026-12-10
-        // "same picture exactly" voice) as empty rq* categories, never copied samples.
-        equipment.children = [
-          { id: "rqbm:" + i, label: "tree.eqbm", children: [
-            { id: "rqbm:" + i + ":service", label: "tree.mservice" },
-            { id: "rqbm:" + i + ":parts", label: "tree.mparts" },
-            { id: "rqbm:" + i + ":operation", label: "tree.moperation" }
-          ] },
-          { id: "rqparts:" + i, label: "tree.eqparts" },
-          { id: "rqpms:" + i, label: "tree.eqpms", children: [
-            { id: "rqsheets:" + i, label: "tree.eqsheets" },
-            { id: "rqsched:" + i, label: "tree.eqsched" }
-          ] }
-        ];
-      }
+      equipment.children = groups.concat(mine.length ? mine : rqShape(i));
       return { id: "rig:" + i, raw: rig.id, children: [
         equipment,
         { id: "rig-crew:" + i, label: "tree.crew", children: [
@@ -148,6 +165,8 @@
   // move a selected category to a different piece of equipment.
   var MANUAL_KIND = { service: "Service", parts: "Parts", operation: "Operation" };
 
+  function grpId(data, i) { return data.equipGroups[+i].id; }
+
   function equipmentFor(data, panel) {
     var segments = panel.split(":");
     if (!/^(eq|eqbm|eqparts|eqpms|eqsheets|eqsched)$/.test(segments[0])) return null;
@@ -175,6 +194,8 @@
     }
     if (p[0] === "rig-mr") return data.mr.filter(function (m) { return m.rig === data.rigs[+p[1]].id; });
     if (p[0] === "rig-equipment") return data.equipment.filter(function (e) { return e.rig === data.rigs[+p[1]].id; });
+    if (p[0] === "eqgrp") return (data.equipItems || []).filter(function (x) { return x.grp === grpId(data, p[1]); });
+    if (p[0] === "eqitem") return [data.equipItems[+p[1]]];
     if (panel === "offrig") return crewOff(data.crew);
     if (panel === "mr") return data.mr;
     return [];
@@ -198,6 +219,11 @@
     }
     if (p[0] === "rig-mr") return data.mr.filter(function (m) { return m.rig === data.rigs[+p[1]].id; })
       .map(function (m) { return [m.date, m.item, m.text]; });
+    if (p[0] === "eqgrp" || p[0] === "eqitem") return panelRecords(data, panel).map(function (x) {
+      return [x.name, x.manufacturer, x.model, x.serial, x.asset_no,
+              x.hours == null ? null : String(x.hours),
+              x.status == null ? null : t("status." + x.status)];
+    });
     if (panel === "offrig") return crewOff(data.crew).map(function (c) { return [c.name, c.position, c.rig]; });
     if (panel === "mr") return data.mr.map(function (m) { return [m.date, m.rig, m.item, m.text]; });
     return [];
@@ -213,6 +239,8 @@
     if (p[0] === "eqsched") return [t("f.task"), t("f.interval"), t("f.last"), t("f.next")];
     if (p[0] === "rig-onboard" || p[0] === "rig-offrig") return [t("f.name"), t("f.position")];
     if (p[0] === "rig-mr") return [t("f.date"), t("f.item"), t("f.text")];
+    if (p[0] === "eqgrp" || p[0] === "eqitem")
+      return [t("f.name"), t("f.manufacturer"), t("f.model"), t("f.serial"), t("f.asset"), t("f.rhours"), t("tree.status")];
     if (panel === "offrig") return [t("f.name"), t("f.position"), t("f.home")];
     if (panel === "mr") return [t("f.date"), t("f.rig"), t("f.item"), t("f.text")];
     return [];
@@ -230,7 +258,14 @@
     if (panel === "type") return groupBy(data.rigs, "type").length;
     var p = panel.split(":");
     if ((p[0] === "rig" || p[0] === "rig-equipment") && data.rigs[+p[1]]) {
-      return data.equipment.filter(function (e) { return e.rig === data.rigs[+p[1]].id; }).length;
+      var rigId = data.rigs[+p[1]].id;
+      var scoped = new Set((data.equipGroups || []).filter(function (g) { return g.rig === rigId; }).map(function (g) { return g.id; }));
+      return data.equipment.filter(function (e) { return e.rig === rigId; }).length +
+        (data.equipItems || []).filter(function (x) { return scoped.has(x.grp); }).length;
+    }
+    if (p[0] === "eqgrp" && data.equipGroups && data.equipGroups[+p[1]]) {
+      var gid = data.equipGroups[+p[1]].id;
+      return (data.equipItems || []).filter(function (x) { return x.grp === gid; }).length;
     }
     if (p[0] === "rig-crew" && data.rigs[+p[1]]) {
       return data.crew.filter(function (c) { return c.rig === data.rigs[+p[1]].id; }).length;

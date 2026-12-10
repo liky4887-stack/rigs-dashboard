@@ -11,5 +11,5 @@
   for (var i = 1; i <= 12; i++) {
     rigs.push({ id: "RD-" + i, type: null, status: null, location: null });
   }
-  return { rigs: rigs, crew: [], equipment: [], manuals: [], parts: [], sheets: [], sched: [], mr: [] };
+  return { rigs: rigs, crew: [], equipment: [], manuals: [], parts: [], sheets: [], sched: [], mr: [], equipGroups: [], equipItems: [] };
 });

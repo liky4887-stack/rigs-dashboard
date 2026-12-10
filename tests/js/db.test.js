@@ -93,3 +93,38 @@ test("model reads mapped Supabase data unchanged", () => {
   assert.strictEqual(M.countFor(d, "rig-onboard:0"), 1);
   assert.deepStrictEqual(M.panelRecords(d, "eqbm:0:service").map((r) => r.id), ["u3"]);
 });
+
+test("toAppData: rigs come out in deterministic natural order, equipment by name (panel indexes must not move on refetch)", () => {
+  const d = DB.toAppData({
+    rigs: [{ id: "RD-10" }, { id: "RD-2" }, { id: "RD-1" }],
+    equipment: [{ id: "u2", rig: "RD-1", name: "Pump 10" }, { id: "u1", rig: "RD-1", name: "Pump 2" }]
+  });
+  assert.deepStrictEqual(d.rigs.map((r) => r.id), ["RD-1", "RD-2", "RD-10"]);
+  assert.deepStrictEqual(d.equipment.map((e) => e.name), ["Pump 2", "Pump 10"]);
+});
+
+test("fetchAll: 2,041 shuffled fixture rows, stable 999-row pages and a lower API cap, no skipped or repeated IDs", async () => {
+  const fixtures = Array.from({ length: 2041 }, (_, n) => ({ id: String(n).padStart(4, "0"), name: "Synthetic" })).reverse();
+  for (const cap of [1000, 300]) {
+    const sizes = [];
+    const c = { from(table) { return { select() {
+      let cursor = null;
+      const q = {
+        order(key, options) { assert.equal(key, "id"); assert.equal(options.ascending, true); return q; },
+        limit(n) { assert.equal(n, 999); return q; },
+        gt(key, id) { assert.equal(key, "id"); cursor = id; return q; },
+        then(fn) {
+          const rows = (table === "crew" ? fixtures : []).filter(r => cursor === null || r.id > cursor).sort((a, b) => a.id < b.id ? -1 : 1).slice(0, Math.min(cap, 999));
+          if (table === "crew") sizes.push(rows.length);
+          return Promise.resolve({ data: rows }).then(fn);
+        }
+      };
+      return q;
+    } }; } };
+    const result = await DB.fetchAll(c);
+    assert.deepEqual(result.crew.map(r => r.id), fixtures.map(r => r.id).reverse());
+    assert.equal(new Set(result.crew.map(r => r.id)).size, 2041);
+    assert.equal(sizes.at(-1), 0);
+    assert.equal(Math.max(...sizes), Math.min(cap, 999));
+  }
+});

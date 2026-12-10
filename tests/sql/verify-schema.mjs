@@ -32,6 +32,11 @@ await db.exec(`
 `);
 
 const schema = readFileSync(process.cwd() + "/supabase/schema.sql", "utf8");
+if (process.env.RIG_BASE_SCHEMA) {
+  await db.exec(readFileSync(process.env.RIG_BASE_SCHEMA, "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261210-equipment-categories.sql", "utf8"));
+  check("add-on upgrades the previous production schema", true);
+}
 try {
   await db.exec(schema);
   check("schema.sql runs clean end to end", true);
@@ -276,5 +281,46 @@ const snap2 = await snapshot();
 check("re-run did not modify existing records or the audit history", JSON.stringify(snap1) === JSON.stringify(snap2));
 r = await db.query(`select note from public.unrelated_owner_table where id = 1`);
 check("re-run did not touch unrelated objects", r.rows[0] && r.rows[0].note === "keep me");
+
+// 8. Categories on both fresh and upgraded installs.
+const migration = readFileSync("supabase/migrations/20261210-equipment-categories.sql", "utf8");
+const equipCounts = async () => (await db.query(`select
+  (select count(*)::int from public.equip_groups) groups,
+  (select count(*)::int from public.equip_items) items`)).rows[0];
+check("one empty Engines category per rig", JSON.stringify(await equipCounts()) === '{"groups":12,"items":0}');
+await asRole("authenticated", EDITOR);
+const g = (await db.query(`select public.save_record('equip_groups','{"rig":"RD-1","name":"Example category"}',null,'create category') saved`)).rows[0].saved;
+const x = (await db.query(`select public.save_record('equip_items',jsonb_build_object('grp',$1::text,'name','Example item'),null,'stage item') saved`, [g.id])).rows[0].saved;
+check("item starts with nullable details", x.grp === g.id && x.model === null && x.hours === null);
+await db.query(`select public.save_record('equip_items','{"name":"Example item","hours":5.5}',$1,'set hours')`, [x.id]);
+r = await db.query(`select actor, reason from public.change_log where table_name='equip_items' and record_id=$1 order by id`,[x.id]);
+check("each category item save logs the actor and reason exactly once", r.rows.length === 2 && r.rows[1].actor === EDITOR.email && r.rows[1].reason === "set hours");
+for (const privilege of ["INSERT", "UPDATE", "DELETE", "TRUNCATE"]) {
+  r = await db.query(`select has_table_privilege('public.equip_items',$1) allowed`,[privilege]);
+  check("editor cannot use direct item " + privilege, r.rows[0].allowed === false);
+}
+await reset();
+await asRole("anon", null);
+check("anon sees no populated categories or items", JSON.stringify(await equipCounts()) === '{"groups":0,"items":0}');
+await reset();
+await asRole("authenticated", VIEWER);
+check("no-role login sees no populated categories or items", JSON.stringify(await equipCounts()) === '{"groups":0,"items":0}');
+await reset();
+await asRole("authenticated", READER);
+check("approved viewer sees populated categories and items", JSON.stringify(await equipCounts()) === '{"groups":13,"items":1}');
+try {
+  await db.query(`select public.save_record('equip_groups','{"rig":"RD-2","name":"Denied"}')`);
+  check("approved viewer cannot write categories", false);
+} catch (e) { check("approved viewer cannot write categories", /not a rig editor/.test(e.message)); }
+await reset();
+await asRole("authenticated", EDITOR);
+await db.query(`select public.save_record('equip_groups','{"name":"Renamed example"}',$1)`, [(await db.query(`select id from public.equip_groups where rig='RD-1' and default_engines`)).rows[0].id]);
+await reset();
+const beforeEquip = await db.query(`select id, name, hours from public.equip_items order by id`);
+const beforeBase = await snapshot();
+await db.exec(migration);
+await db.exec(migration);
+const afterEquip = await db.query(`select id, name, hours from public.equip_items order by id`);
+check("migration re-run preserves existing rows and audit history, even after renaming default category", JSON.stringify(beforeEquip.rows) === JSON.stringify(afterEquip.rows) && JSON.stringify(beforeBase) === JSON.stringify(await snapshot()) && JSON.stringify(await equipCounts()) === '{"groups":13,"items":1}');
 
 console.log(results.join("\n"));

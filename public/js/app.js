@@ -79,7 +79,7 @@
         chip.type = "button";
         chip.dataset.node = node.id;
         buttons.set(node.id, chip);
-        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(node.id)) {
+        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|eqgrp|eqitem|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(node.id)) {
           chip.classList.add("equipment-nav");
         }
         if (current === node.id) {
@@ -158,7 +158,7 @@
         });
       });
     }
-    if (id.startsWith("eq")) return mobileCounts.get(id.replace(/:rig-\d+$/, "")) || 0;
+    if (id.startsWith("eq") && !id.startsWith("eqgrp") && !id.startsWith("eqitem")) return mobileCounts.get(id.replace(/:rig-\d+$/, "")) || 0;
     return M.countFor(DATA, id);
   }
 
@@ -216,7 +216,7 @@
           // the +/− badge toggles; the node body only reveals (his "touch and they appear")
           if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
           if (!expanded[n.id]) expanded[n.id] = true;
-          if (n.id === "root" || /^(rig|rig-equipment|eq|eqbm|eqpms):/.test(n.id)) {
+          if (n.id === "root" || /^(rig|rig-equipment|eq|eqbm|eqpms|eqgrp):/.test(n.id)) {
             current = n.id;
             render();
             return;
@@ -384,6 +384,35 @@
       p.appendChild(el("h2", "", leafTitle(current)));
       p.appendChild(el("p", "meta", t("p.equipmentCategory")));
     }
+    else if (key[0] === "eqgrp" || key[0] === "eqitem") {
+      var grp = DATA.equipGroups && DATA.equipGroups[+key[1]];
+      var catTitle = key[0] === "eqgrp" && grp
+        ? DATA.rigs[+key[2].split("-")[1]].id + " · " + (grp.defaultEngines && grp.name === "محركات" ? t("tree.engines") : grp.name)
+        : (DATA.equipItems[+key[1]] || {}).name || "";
+      if (key[0] === "eqitem") {
+        p = el("div");
+        p.appendChild(el("h2", "", catTitle));
+        var xcard = el("div", "card");
+        var values = M.panelRows(DATA, current, t)[0] || [];
+        M.panelHead(current, t).slice(1).forEach(function (label, n) {
+          var field = el("div", "row");
+          field.appendChild(el("span", "", label));
+          field.appendChild(el("b", "", show(values[n + 1])));
+          xcard.appendChild(field);
+        });
+        p.appendChild(xcard);
+      }
+      else if (M.panelRecords(DATA, current).length) {
+        p = el("div");
+        p.appendChild(head(catTitle, M.panelRecords(DATA, current).length, t("p.count.rows")));
+        p.appendChild(el("p", "meta", t("p.catSelect")));
+      }
+      else {
+        p = el("div");
+        p.appendChild(el("h2", "", catTitle));
+        p.appendChild(el("p", "meta", t("p.catEmpty")));
+      }
+    }
     else if (key[0] === "rig-onboard" || key[0] === "rig-offrig") {
       p = panelTable(current, DATA.rigs[+key[1]].id + " \u00b7 " + t("tree." + key[0].slice(4)), t("p.count.people"));
     }
@@ -441,10 +470,53 @@
     renderMain();
   }
 
+  // Node keys for rigs and categories use display indexes. Before replacing
+  // rows, map those indexes by record identity, so a save, rename, or reshuffle
+  // cannot move a selection. UUID-keyed equipment nodes need no map.
+  function remapNode(id, maps) {
+    var p = id.split(":"), kind = p[0];
+    if (p.length === 1) return id;
+    var map = kind === "eqgrp" ? maps.groups : kind === "eqitem" ? maps.items :
+      /^eq/.test(kind) ? maps.equipment : /^(rig|rig-|rq)/.test(kind) ? maps.rigs : null;
+    if (map && /^\d+$/.test(p[1])) {
+      if (map[+p[1]] == null) return null;
+      p[1] = map[+p[1]];
+    }
+    var last = /^rig-(\d+)$/.exec(p[p.length - 1]);
+    if (last) {
+      var rigIndex = maps.rigs[+last[1]];
+      if (rigIndex == null) return null;
+      p[p.length - 1] = "rig-" + rigIndex;
+    }
+    return p.join(":");
+  }
+
+  function indexMap(before, after) {
+    var indexes = new Map();
+    (after || []).forEach(function (row, i) { indexes.set(row.id, i); });
+    return (before || []).map(function (row) { return indexes.get(row.id); });
+  }
+
   window.RigApp = {
     setData: function (d) {
-      if (DATA && M.equipmentFor(DATA, current) && !M.equipmentFor(d, current)) {
-        current = focusRig >= 0 ? "rig-equipment:" + focusRig : "root";
+      if (DATA) {
+        var maps = { rigs: indexMap(DATA.rigs, d.rigs), equipment: indexMap(DATA.equipment, d.equipment),
+          groups: indexMap(DATA.equipGroups, d.equipGroups), items: indexMap(DATA.equipItems, d.equipItems) };
+        function remapOpen(open) {
+          var next = {};
+          Object.keys(open).forEach(function (k) {
+            var key = remapNode(k, maps);
+            if (key) next[key] = open[k];
+          });
+          return next;
+        }
+        current = remapNode(current, maps) || "root";
+        expanded = remapOpen(expanded);
+        rigOpen = remapOpen(rigOpen);
+        focusRig = maps.rigs[focusRig] == null ? -1 : maps.rigs[focusRig];
+        if (M.equipmentFor(DATA, current) && !M.equipmentFor(d, current)) {
+          current = focusRig >= 0 ? "rig-equipment:" + focusRig : "root";
+        }
       }
       DATA = d;
       tree = mobileCounts = null;

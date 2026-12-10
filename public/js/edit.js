@@ -59,8 +59,28 @@
       { k: "date", label: "f.date", type: "date" },
       { k: "item", label: "f.item", type: "text" },
       { k: "text", label: "f.text", type: "text" }
+    ],
+    // A named category the editor adds under a rig's Equipment (محركات first).
+    equip_groups: [
+      { k: "name", label: "f.name", type: "text", required: true }
+    ],
+    // One item inside a category. Fields mirror the owner's real documents
+    // (DESCRIPTION / MANUFACTURER / MODEL No. / SERIAL No. / ASSET No.); every
+    // detail field is nullable so a record fills in stages.
+    equip_items: [
+      { k: "name", label: "f.name", type: "text", required: true },
+      { k: "manufacturer", label: "f.manufacturer", type: "text" },
+      { k: "model", label: "f.model", type: "text" },
+      { k: "serial", label: "f.serial", type: "text" },
+      { k: "asset_no", label: "f.asset", type: "text" },
+      { k: "hours", label: "f.rhours", type: "number" },
+      { k: "status", label: "tree.status", type: "select", options: STATUSES, tr: "status." }
     ]
   };
+
+  // Tables the server-side delete_record function covers. Category tables are
+  // not in it (20261211 delete migration), so no delete control is offered.
+  var DELETE_TABLES = { equipment: 1, manuals: 1, parts: 1, sheets: 1, sched: 1, crew: 1, mr: 1 };
 
   // Which table + fixed parent values a panel id maps to, or null if not editable.
   function panelSpec(panel) {
@@ -73,7 +93,18 @@
     if (p[0] === "rig" && p.length === 2) return { table: "rigs", base: { id: window.RigApp.getData().rigs[+p[1]].id }, single: true };
     if (p[0] === "rig-onboard" || p[0] === "rig-offrig") return { table: "crew", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
     if (p[0] === "rig-mr") return { table: "mr", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
-    if (p[0] === "rig-equipment") return { table: "equipment", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel) };
+    if (p[0] === "rig-equipment") return { table: "equipment", base: rig(), rows: M.panelRecords(window.RigApp.getData(), panel), extra: { table: "equip_groups", base: rig() } };
+    if (p[0] === "eqgrp") {
+      var g = window.RigApp.getData().equipGroups[+p[1]];
+      if (!g) return null;
+      return { table: "equip_items", base: { grp: g.id }, rows: M.panelRecords(window.RigApp.getData(), panel),
+               extra: { table: "equip_groups", base: { rig: g.rig }, row: g } };
+    }
+    if (p[0] === "eqitem") {
+      var xitem = window.RigApp.getData().equipItems[+p[1]];
+      if (!xitem) return null;
+      return { table: "equip_items", base: { grp: xitem.grp }, rows: [xitem], editOnly: true };
+    }
     if (item && p[0] === "eq") return { table: "equipment", base: { rig: item.rig }, rows: [item], editOnly: true };
     if (item && p[0] === "eqbm") {
       var base = eq(), kind = M.MANUAL_KIND[p[2]];
@@ -235,13 +266,21 @@
         eb.type = "button";
         eb.addEventListener("click", function () { openEdit(spec, r); });
         bar.appendChild(eb);
-        if (r.id) {
+        if (r.id && DELETE_TABLES[spec.table]) {
           var remove = el("button", "chip danger", t("edit.delete") + " · " + rowName(r));
           remove.type = "button";
           remove.addEventListener("click", function () { confirmDelete(spec, r); });
           bar.appendChild(remove);
         }
       });
+    }
+    if (spec.extra) {
+      // Second record kind on the same panel: on Equipment it adds a category,
+      // on a category panel it renames that category.
+      var ex = spec.extra;
+      var xb = el("button", "chip gold-action", ex.row ? t("edit.editcat") : t("edit.addcat")); xb.type = "button";
+      xb.addEventListener("click", function () { openEdit({ table: ex.table, base: ex.base || {}, rows: [] }, ex.row || null); });
+      bar.appendChild(xb);
     }
     host.insertBefore(bar, host.firstChild);
   }

@@ -7,8 +7,8 @@
 -- What this file does:
 --   1. Creates the rig record tables, all content columns nullable, so a
 --      responsible person can fill a rig in stages, not all at once.
---   2. Seeds 12 empty rig shells (RD-1 .. RD-12). The editor renames them to
---      the real rig names on first fill (the id IS the displayed name).
+--   2. Seeds 12 empty rig shells (RD-1 .. RD-12), each with one equipment
+--      category named محركات. Editors can add more named categories.
 --   3. Restricts access: only signed-in users can read; only people listed in
 --      rig_editors can add or edit. Nobody can delete (no delete rule exists
 --      anywhere, so a record is corrected by editing, never removed).
@@ -44,6 +44,33 @@ create table if not exists public.equipment (
   name       text not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
+);
+
+-- Flexible named equipment categories (owner 2026-12-10: editors add any
+-- category, محركات first). A category belongs to one rig; its items hold the
+-- identity fields from his real documents, every detail nullable for staged fill.
+create table if not exists public.equip_groups (
+  id         uuid primary key default gen_random_uuid(),
+  rig        text not null references public.rigs (id) on update cascade,
+  name       text not null check (length(btrim(name)) > 0),
+  default_engines boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists equip_groups_default_engines on public.equip_groups (rig) where default_engines;
+
+create table if not exists public.equip_items (
+  id           uuid primary key default gen_random_uuid(),
+  grp          uuid not null references public.equip_groups (id) on update cascade,
+  name         text not null check (length(btrim(name)) > 0),
+  manufacturer text,
+  model        text,
+  serial       text,
+  asset_no     text,
+  hours        numeric check (hours >= 0 and hours < 'Infinity'::numeric),
+  status       text check (status in ('Operating', 'Standby', 'Maintenance', 'Moving')),                      -- Operating | Standby | Maintenance | Moving
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
 );
 
 create table if not exists public.crew (
@@ -137,6 +164,8 @@ create table if not exists public.change_log (
 
 alter table public.rigs        enable row level security;
 alter table public.equipment   enable row level security;
+alter table public.equip_groups enable row level security;
+alter table public.equip_items  enable row level security;
 alter table public.crew        enable row level security;
 alter table public.manuals     enable row level security;
 alter table public.parts       enable row level security;
@@ -173,6 +202,12 @@ drop policy if exists rigs_edit       on public.rigs;
 drop policy if exists equipment_read   on public.equipment;
 drop policy if exists equipment_add  on public.equipment;
 drop policy if exists equipment_edit  on public.equipment;
+drop policy if exists equip_groups_read on public.equip_groups;
+drop policy if exists equip_groups_add  on public.equip_groups;
+drop policy if exists equip_groups_edit on public.equip_groups;
+drop policy if exists equip_items_read  on public.equip_items;
+drop policy if exists equip_items_add   on public.equip_items;
+drop policy if exists equip_items_edit  on public.equip_items;
 drop policy if exists crew_read        on public.crew;
 drop policy if exists crew_add       on public.crew;
 drop policy if exists crew_edit       on public.crew;
@@ -203,6 +238,8 @@ create policy rigs_edit   on public.rigs for update to authenticated using (publ
 create policy equipment_read   on public.equipment   for select to authenticated using (public.is_rig_reader());
 create policy equipment_add    on public.equipment for insert to authenticated with check (public.is_rig_editor());
 create policy equipment_edit   on public.equipment for update to authenticated using (public.is_rig_editor()) with check (public.is_rig_editor());
+create policy equip_groups_read on public.equip_groups for select to authenticated using (public.is_rig_reader());
+create policy equip_items_read  on public.equip_items  for select to authenticated using (public.is_rig_reader());
 create policy crew_read        on public.crew        for select to authenticated using (public.is_rig_reader());
 create policy crew_add    on public.crew for insert to authenticated with check (public.is_rig_editor());
 create policy crew_edit   on public.crew for update to authenticated using (public.is_rig_editor()) with check (public.is_rig_editor());
@@ -249,6 +286,8 @@ revoke insert, update, delete on public.change_log  from authenticated;
 -- Deletes are denied twice over: never granted at table level, and no delete
 -- policy exists. Revoke explicitly so project-level defaults cannot allow one.
 revoke delete on public.rigs, public.equipment, public.crew, public.manuals, public.parts, public.sheets, public.sched, public.mr, public.rig_editors, public.rig_viewers, public.change_log from anon, authenticated;
+revoke all on public.equip_groups, public.equip_items from public, anon, authenticated;
+grant select on public.equip_groups, public.equip_items to anon, authenticated;
 
 -- ---- 4. Automatic change log (covers edits made outside the site too) -----
 
@@ -276,6 +315,8 @@ $$;
 
 drop trigger if exists log_rigs      on public.rigs;
 drop trigger if exists log_equipment on public.equipment;
+drop trigger if exists log_equip_groups on public.equip_groups;
+drop trigger if exists log_equip_items  on public.equip_items;
 drop trigger if exists log_crew      on public.crew;
 drop trigger if exists log_manuals   on public.manuals;
 drop trigger if exists log_parts     on public.parts;
@@ -285,6 +326,8 @@ drop trigger if exists log_mr        on public.mr;
 
 create trigger log_rigs      after insert or update on public.rigs      for each row execute function public.log_rig_change();
 create trigger log_equipment after insert or update on public.equipment for each row execute function public.log_rig_change();
+create trigger log_equip_groups after insert or update on public.equip_groups for each row execute function public.log_rig_change();
+create trigger log_equip_items  after insert or update on public.equip_items  for each row execute function public.log_rig_change();
 create trigger log_crew      after insert or update on public.crew      for each row execute function public.log_rig_change();
 create trigger log_manuals   after insert or update on public.manuals   for each row execute function public.log_rig_change();
 create trigger log_parts     after insert or update on public.parts     for each row execute function public.log_rig_change();
@@ -303,9 +346,13 @@ $$;
 drop trigger if exists touch_rigs      on public.rigs;
 drop trigger if exists touch_equipment on public.equipment;
 drop trigger if exists touch_crew      on public.crew;
+drop trigger if exists touch_equip_groups on public.equip_groups;
+drop trigger if exists touch_equip_items  on public.equip_items;
 
 create trigger touch_rigs      before update on public.rigs      for each row execute function public.touch_updated_at();
 create trigger touch_equipment before update on public.equipment for each row execute function public.touch_updated_at();
+create trigger touch_equip_groups before update on public.equip_groups for each row execute function public.touch_updated_at();
+create trigger touch_equip_items  before update on public.equip_items  for each row execute function public.touch_updated_at();
 create trigger touch_crew      before update on public.crew      for each row execute function public.touch_updated_at();
 
 -- ---- 5. Atomic save: record + audited reason in ONE transaction -------------
@@ -406,6 +453,28 @@ begin
       from jsonb_populate_record(null::public.mr, p_payload) q
       where m.id::text = p_id returning to_jsonb(m.*) into rec;
     end if;
+  elsif p_table = 'equip_groups' then
+    if p_id is null then
+      insert into public.equip_groups (rig, name)
+      select q.rig, q.name from jsonb_populate_record(null::public.equip_groups, p_payload) q
+      returning to_jsonb(equip_groups.*) into rec;
+    else
+      update public.equip_groups g set name = q.name
+      from jsonb_populate_record(null::public.equip_groups, p_payload) q
+      where g.id::text = p_id returning to_jsonb(g.*) into rec;
+    end if;
+  elsif p_table = 'equip_items' then
+    if p_id is null then
+      insert into public.equip_items (grp, name, manufacturer, model, serial, asset_no, hours, status)
+      select q.grp, q.name, q.manufacturer, q.model, q.serial, q.asset_no, q.hours, q.status
+      from jsonb_populate_record(null::public.equip_items, p_payload) q
+      returning to_jsonb(equip_items.*) into rec;
+    else
+      update public.equip_items x set name = q.name, manufacturer = q.manufacturer,
+        model = q.model, serial = q.serial, asset_no = q.asset_no, hours = q.hours, status = q.status
+      from jsonb_populate_record(null::public.equip_items, p_payload) q
+      where x.id::text = p_id returning to_jsonb(x.*) into rec;
+    end if;
   else
     raise exception 'unknown table: %', p_table;
   end if;
@@ -434,3 +503,9 @@ insert into public.rigs (id) values
   ('RD-1'), ('RD-2'), ('RD-3'), ('RD-4'), ('RD-5'), ('RD-6'),
   ('RD-7'), ('RD-8'), ('RD-9'), ('RD-10'), ('RD-11'), ('RD-12')
 on conflict (id) do nothing;
+
+-- Each rig starts with one equipment category named محركات (his 2026-12-10
+-- request); editors add more categories with any names from the site.
+insert into public.equip_groups (rig, name, default_engines)
+select r.id, 'محركات', true from public.rigs r
+on conflict (rig) where default_engines do nothing;
