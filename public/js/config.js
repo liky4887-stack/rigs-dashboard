@@ -5,6 +5,6 @@
    schema's row-level security blocks every write for anyone but a listed editor and
    every read for signed-out visitors. */
 window.RigConfig = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://drhzawvsidkkfobrtlao.supabase.co",
+  supabaseAnonKey: "sb_publishable_ri8Zz4qrcjptsmqRatFMjg_Z8l1qvs8"
 };
