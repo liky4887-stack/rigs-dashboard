@@ -36,6 +36,11 @@ test("diagram layout: only the root at first, children appear when a branch is p
   assert.strictEqual(f.manuals.y, (f.mservice.y + f.moperation.y) / 2);
   // every path is an elbow connector between two visible nodes
   full.paths.forEach((p) => assert.match(p.d, /^M \d+ \d+ H \d+ V \d+ H \d+$/));
+
+  // phones use the compact geometry: strictly narrower, same node set
+  const compact = M.layout({ root: true, equipment: true, manuals: true, crew: true }, M.DG_COMPACT);
+  assert.strictEqual(compact.nodes.length, full.nodes.length);
+  assert.ok(compact.width < full.width);
 });
 
 test("manuals demo data: every rig has one Service, one Parts and one Operation manual", () => {

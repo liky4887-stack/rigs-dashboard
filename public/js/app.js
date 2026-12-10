@@ -16,10 +16,18 @@
     return n;
   }
 
+  function dgOpts() {
+    return window.matchMedia && window.matchMedia("(max-width: 700px)").matches ? M.DG_COMPACT : M.DG;
+  }
+
   function renderDiagram() {
     var host = document.getElementById("diagram");
     host.textContent = "";
-    var lay = M.layout(expanded);
+    var G = dgOpts();
+    var lay = M.layout(expanded, G);
+    // explicit size so the pane scrolls sideways to every node on a phone
+    host.style.width = lay.width + "px";
+    host.style.minWidth = "100%";
     host.style.minHeight = lay.height + "px";
     var svg = document.createElementNS(SVGNS, "svg");
     svg.setAttribute("width", lay.width);
@@ -36,10 +44,10 @@
     lay.nodes.forEach(function (n) {
       var b = el("button", "dg-node" + (n.branch ? " branch" : "") + (current === n.id ? " on" : ""));
       b.setAttribute("data-node", n.id);
-      b.style.left = (n.x - M.DG.W / 2) + "px";
-      b.style.top = (n.y - M.DG.H / 2) + "px";
-      b.style.width = M.DG.W + "px";
-      b.style.height = M.DG.H + "px";
+      b.style.left = (n.x - G.W / 2) + "px";
+      b.style.top = (n.y - G.H / 2) + "px";
+      b.style.width = G.W + "px";
+      b.style.height = G.H + "px";
       if (n.branch) b.appendChild(el("span", "dg-plus", n.open ? "−" : "+"));
       b.appendChild(el("span", "dg-label", t(n.label)));
       b.appendChild(el("span", "tcount", String(M.countFor(DATA, n.id))));
@@ -200,6 +208,11 @@
   document.getElementById("langbtn").addEventListener("click", function () {
     lang = lang === "ar" ? "en" : "ar";
     render();
+  });
+  var rsz;
+  window.addEventListener("resize", function () {
+    clearTimeout(rsz);
+    rsz = setTimeout(renderDiagram, 150);
   });
   render();
 })();

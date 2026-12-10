@@ -80,8 +80,16 @@ body {
 
 /* Interactive diagram: his 2026-12-10 voice, a map where a touch reveals the next nodes.
    The drawing itself is always laid out left to right like his sketch, in both languages. */
-.dgwrap { padding: 18px; margin-block-end: 16px; overflow-x: auto; }
-.dg { position: relative; direction: ltr; min-width: 100%; }
+/* direction:ltr on the wrap too: inside the RTL page, an LTR scroll box is what lets a
+   phone scroll sideways to nodes that sit past the right edge (measured mobile bug). */
+.dgwrap { padding: 18px; margin-block-end: 16px; overflow-x: auto; direction: ltr; }
+.dg { position: relative; direction: ltr; }
+@media (max-width: 700px) {
+  .dgwrap { padding: 10px; }
+  .dg-node { font-size: 11.5px; padding: 0 8px; gap: 5px; }
+  .dg-node .tcount { font-size: 10px; padding: 1px 6px; }
+  .dg-plus { width: 16px; height: 16px; font-size: 11px; }
+}
 .dg-edges { position: absolute; inset-inline-start: 0; top: 0; }
 .dg-edge { fill: none; stroke: var(--v-border); stroke-width: 1.5; }
 .dg-node {

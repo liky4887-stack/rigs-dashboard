@@ -86,6 +86,47 @@ const BRANCHES = [["root", "equipment"], ["equipment", "manuals"], ["manuals", "
       }
       if (langRound === "en") await page.click("#langbtn");
     }
+    // MOBILE PASS: 390x844 with real touch. The measured bug was children cut off past the
+    // right edge in RTL; every node must be reachable by sideways scroll and tappable.
+    const mob = await browser.newPage();
+    await mob.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    mob.on("pageerror", (e) => debug.push("mob pageerror " + e.message));
+    await mob.goto(BASE + "/index.html", { waitUntil: "networkidle2" });
+    await mob.waitForSelector(".dg-node", { timeout: 20000 });
+    await sleep(500);
+    const tapNode = async (id) => {
+      const pt = await mob.evaluate((n) => {
+        const b = document.querySelector('.dg-node[data-node="' + n + '"]');
+        if (!b) return null;
+        b.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const r = b.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, vw: window.innerWidth };
+      }, id);
+      if (!pt) throw new Error("mobile: node missing " + id);
+      if (pt.x < 0 || pt.x > pt.vw) throw new Error("mobile: node " + id + " not scrollable into view (x=" + Math.round(pt.x) + ")");
+      await mob.touchscreen.tap(pt.x, pt.y);
+      await sleep(350);
+    };
+    const mobCount = await mob.evaluate(() => document.querySelectorAll(".dg-node").length);
+    debug.push("mobile initial nodes " + mobCount);
+    if (mobCount !== 1) throw new Error("mobile: diagram not collapsed at first (" + mobCount + ")");
+    await mob.screenshot({ path: OUT + "/mob-initial-ar.png" });
+    await tapNode("root");
+    await tapNode("equipment");
+    await tapNode("manuals");
+    await mob.screenshot({ path: OUT + "/mob-open-manuals-ar.png" });
+    await tapNode("mservice");
+    const mobTxt = await mob.evaluate(() => document.querySelector(".main").innerText);
+    if (!/دليل صيانة/.test(mobTxt)) throw new Error("mobile: service manuals panel did not open after the full touch path");
+    await mob.screenshot({ path: OUT + "/mob-mservice-ar.png" });
+    // English on the phone too
+    await mob.tap("#langbtn");
+    await sleep(400);
+    const enLabel = await mob.evaluate(() => document.querySelector('.dg-node[data-node="manuals"] .dg-label') && document.querySelector('.dg-node[data-node="manuals"] .dg-label').textContent);
+    if (enLabel !== "Manuals") throw new Error("mobile: English labels broken (got " + enLabel + ")");
+    await mob.screenshot({ path: OUT + "/mob-open-en.png" });
+    await mob.close();
+    debug.push("mobile touch path root > equipment > manuals > mservice OK in ar and en");
   } catch (e) { failed = e; }
   debug.push(failed ? "FAILED " + failed.message : "OK diagram and all panels rendered");
   fs.writeFileSync(OUT + "/debug.txt", debug.join("\n") + "\n");
