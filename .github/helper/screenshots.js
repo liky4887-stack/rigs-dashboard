@@ -32,12 +32,16 @@ const MOCK = (initialRole) => {
     from: (name) => ({select: () => {
       window.__rigReads.push(name);
       const membership = name === "rig_editors" && role === "editor" || name === "rig_viewers" && role === "viewer";
-      let cursor = null;
+      let cursor = null, lim = 0;
       const q = {
         eq: () => ok(membership ? [{user_id: user.id}] : []),
-        order: () => q, limit: () => q,
+        order: () => q, limit: (n) => { lim = n; return q; },
         gt: (key, id) => { cursor = id; return q; },
-        then: (f) => ok(name === "rigs" ? rigs.filter(r => cursor == null || r.id > cursor) : []).then(f)
+        then: (f) => {
+          let rows = name === "rigs" ? rigs.filter(r => cursor == null || r.id > cursor).sort((a, b) => a.id < b.id ? -1 : 1) : [];
+          if (lim) rows = rows.slice(0, lim);
+          return ok(rows).then(f);
+        }
       };
       return q;
     }}),
