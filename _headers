@@ -4,3 +4,6 @@
   Cache-Control: no-store
 /worker.html
   Cache-Control: no-store
+
+/public/*
+  Cache-Control: public, max-age=31536000, immutable

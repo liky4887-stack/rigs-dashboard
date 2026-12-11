@@ -250,11 +250,17 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 
 .fleet-branch-sub[hidden] { display: none; }
 @media (max-width: 700px) {
-  /* These panes change height on navigation. Keep the glass palette without
-     re-sampling a moving backdrop across the entire list on compact GPUs. */
-  #dgwrap, #dashboard-page #main {
+  /* Compact GPUs (H&E verified approach): no live backdrop sampling behind any
+     pane and no giant blurred mesh blobs. The palette stays: panes swap the
+     translucent glass fill for the matching opaque gradient and a crisp rim,
+     and the mesh blobs keep their radial gradients, which already fade to
+     transparent, so dropping the blur softens nothing visible. */
+  .mesh i { filter: none; }
+  .pane {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: linear-gradient(160deg, #25354c, #151e30 55%, #1b1928);
+    box-shadow: inset 0 0 0 1px var(--v-rim);
   }
+  .edform { box-shadow: 0 8px 24px rgba(0,0,0,.45); }
 }
