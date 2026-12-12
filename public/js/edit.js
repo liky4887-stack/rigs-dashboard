@@ -986,13 +986,14 @@
     function localValue(ts){var d=new Date(ts);if(!Number.isFinite(d.getTime()))return "";return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
     function refresh(){
       Promise.all([
-        DB.optionalData(viewClient.from("pm_templates").select("*,pm_schedules(*),pm_work_orders(*,pm_approvals(*))").eq("profile_id",profile)),
+        DB.optionalData(viewClient.from("pm_templates").select("*,pm_schedules(*),pm_work_orders(*,pm_approvals(*),rig_administrator_assessments(*))").eq("profile_id",profile)),
         DB.optionalData(viewClient.from("maintenance_records").select("*").order("closed_at",{ascending:false}).eq("profile_id",profile)),
         DB.loadMeterReadings(viewClient,profile),
         viewClient.auth.getSession()
       ]).then(async function(data){
         if(!current()||!data[0]||!data[1])return;
-        var extras=await Promise.all([rpc("pm_action_capabilities",{}),data[0].length?DB.optionalData(viewClient.from("pm_order_attachments").select("*,pm_work_orders!inner(template_id),technical_document_versions(original_name)").in("pm_work_orders.template_id",data[0].map(function(x){return x.id;}))):Promise.resolve([])]);
+        var extras=await Promise.all([rpc("pm_action_capabilities",{}),data[0].length?DB.optionalData(viewClient.from("pm_order_attachments").select("*,pm_work_orders!inner(template_id),technical_document_versions(original_name)").in("pm_work_orders.template_id",data[0].map(function(x){return x.id;}))):Promise.resolve([]),
+          rpc("can_assess_rig_maintenance",{})]);
         if(!current())return;
         var caps=extras[0], attachmentRows=extras[1];
         var uid=data[3].data.session.user.id;
@@ -1044,6 +1045,15 @@
               var an=(a.technical_document_versions||{}).original_name;
               row.appendChild(el("p","meta",[label(a.kind),an||a.document_version_id,a.note].filter(Boolean).join(" · ")));
             });
+            var assessments=(order.rig_administrator_assessments||[]).slice().sort(function(a,b){return b.observed_revision-a.observed_revision;});
+            assessments.forEach(function(a){
+              var card=el("section","pm-admin-assessment");card.append(el("h4","",label("adminAssessment")),el("p","meta",label("adminNotApproval")),el("bdi","meta",[label("admin."+a.outcome),"v"+a.observed_revision,String(a.evaluated_at||"").slice(0,19).replace("T"," ")+" UTC"].join(" · ")),el("p","",a.note));row.appendChild(card);
+            });
+            if(isEditor&&extras[2]===true&&uid===order.submitted_by&&["draft","returned","submitted"].includes(order.state)&&!assessments.some(function(a){return a.observed_revision===order.revision;})){
+              add(row,"pm.adminAssessment",function(){
+                featureForm("pm.adminAssessment",[{key:"scope",type:"display",label:label("adminScope"),value:label("adminNotApproval")},field("outcome",[["",label("choose")],["recorded",label("admin.recorded")],["needs_attention",label("admin.needs_attention")]],true),Object.assign(field("notes","textarea",true),{max:2000})],function(v){return rpc("record_rig_administrator_assessment",{p_order:order.id,p_revision:order.revision,p_outcome:v.outcome,p_note:v.notes});},current,refresh);
+              });
+            }
             if(isEditor&&uid===order.submitted_by&&["draft","returned"].includes(order.state)){
               if(attachmentRows)add(row,"pm.addAttachment",function(){attachVersion(order);});
               add(row,"pm.editDraft",function(){editOrder(template,order,null);});

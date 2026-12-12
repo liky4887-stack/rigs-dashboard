@@ -24,7 +24,7 @@ const MOCK = (initialRole) => {
       onAuthStateChange: (fn) => { listener = fn; },
       signInWithPassword: ({email, password}) => {
         if (password !== "local-fixture-code") return Promise.resolve({error: new Error("denied")});
-        role = email === "not-authorized@example.test" ? "none" : "editor";
+        role = "editor";
         return ok({session: session()});
       },
       signOut: () => { role = null; if (listener) listener("SIGNED_OUT"); return ok({}); }
@@ -45,7 +45,7 @@ const MOCK = (initialRole) => {
       };
       return q;
     }}),
-    rpc: () => ok({})
+    rpc: (fn) => ok(fn === "is_rig_editor" ? role === "editor" : {})
   };
 };
 
@@ -94,7 +94,7 @@ const shotName = (id) => id.replace(/:/g, "_");
     await login.evaluateOnNewDocument(MOCK, null);
     await login.goto(BASE + "/", { waitUntil: "networkidle2" });
     await login.waitForSelector("#go:enabled");
-    if (await login.$("#dashboard-page, #owner-email:not([hidden])")) throw new Error("signed-out root must only mount the password form");
+    if (await login.$("#dashboard-page, input[type=email], #login-switch")) throw new Error("signed-out root must only mount the password form");
     if ((await login.evaluate(() => window.__rigReads)).length) throw new Error("signed-out app made a database request");
     await login.screenshot({path: OUT + "/mob-login-ar.png"});
     await login.type("#pw", "wrong-fixture-code");
@@ -112,17 +112,6 @@ const shotName = (id) => id.replace(/:/g, "_");
     await login.click("#signout");
     await login.waitForSelector("#go:enabled");
     if (await login.$("#dashboard-page")) throw new Error("dashboard stayed mounted after sign-out");
-    await login.click("#login-switch");
-    await login.type("#owner-email", "not-authorized@example.test");
-    await login.type("#pw", "local-fixture-code");
-    await login.click("#go");
-    await login.waitForFunction(() => document.querySelector("#msg").textContent.includes("ليس لديه صلاحية"));
-    if (await login.$("#dashboard-page")) throw new Error("no-role account opened dashboard");
-    await login.$eval("#owner-email", input => input.value = "");
-    await login.type("#owner-email", "owner@example.test");
-    await login.type("#pw", "local-fixture-code");
-    await login.click("#go");
-    await login.waitForSelector(".rig-card-edit");
     await login.close();
     await page.evaluateOnNewDocument(MOCK, "viewer");
     await page.goto(BASE + "/", { waitUntil: "networkidle2" });
@@ -209,6 +198,7 @@ const shotName = (id) => id.replace(/:/g, "_");
           return q;
         } }),
         rpc: (fn, args) => {
+          if (fn === "is_rig_editor") return ok(true);
           calls.push({ fn, args });
           const row = { ...args.p_payload, id: args.p_id || "new-" + calls.length };
           const rows = tables[args.p_table];

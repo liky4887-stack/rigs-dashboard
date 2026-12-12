@@ -4,49 +4,43 @@
   "use strict";
   var STR = {
     ar: {
-      sub: "المعدات والطاقم وحالة الحفارات", lang: "English", worker: "دخول فريق التعديل", owner: "دخول المالك",
-      email: "البريد الإلكتروني", code: "الرمز السري", password: "كلمة المرور", show: "إظهار", hide: "إخفاء",
-      signin: "دخول", toOwner: "دخول المالك بالبريد", toWorker: "العودة لدخول فريق التعديل",
-      empty: "اكتب الرمز السري", ownerEmpty: "اكتب البريد الإلكتروني وكلمة المرور",
+      sub: "المعدات والطاقم وحالة الحفارات", lang: "English", worker: "دخول لوحة الحفارات",
+      password: "كلمة السر", show: "إظهار", hide: "إخفاء",
+      signin: "دخول",
+      empty: "اكتب كلمة السر",
       failed: "تعذّر الدخول. تأكد من بيانات الدخول وحاول من جديد.", busy: "جاري التحقق من الدخول…",
       denied: "هذا الحساب ليس لديه صلاحية دخول اللوحة.", unavailable: "تعذّر تحميل اللوحة. حاول من جديد.",
       unconfigured: "الربط غير مهيأ بعد", title: "لوحة الحفارات"
     },
     en: {
-      sub: "Equipment, crew and rig status", lang: "العربية", worker: "Editing team sign-in", owner: "Owner sign-in",
-      email: "Email", code: "Secret code", password: "Password", show: "Show", hide: "Hide",
-      signin: "Sign in", toOwner: "Owner sign-in with email", toWorker: "Back to editing team sign-in",
-      empty: "Enter the secret code", ownerEmpty: "Enter your email and password",
+      sub: "Equipment, crew and rig status", lang: "العربية", worker: "Rigs dashboard sign-in",
+      password: "Password", show: "Show", hide: "Hide",
+      signin: "Sign in",
+      empty: "Enter your password",
       failed: "Couldn't sign in. Check your sign-in details and try again.", busy: "Checking your sign-in…",
       denied: "This account doesn't have access to the dashboard.", unavailable: "Couldn't load the dashboard. Try again.",
       unconfigured: "Connection is not set up yet", title: "Rigs dashboard"
     }
   };
   var DB = window.RigDb, cfg = window.RigConfig || {};
-  var lang = "ar", mode = "worker", status = "busy", busy = true, revision = 0, client, locked = false, localSignOut = false;
+  var lang = "ar", status = "busy", busy = true, revision = 0, client, locked = false, localSignOut = false;
   function id(name) { return document.getElementById(name); }
-  var login = id("login-page"), pw = id("pw"), eye = id("eye"), email = id("owner-email"), go = id("go");
-  var modeSwitch = id("login-switch");
+  var login = id("login-page"), pw = id("pw"), eye = id("eye"), go = id("go");
   function t(key) { return STR[lang][key]; }
 
   function update() {
-    var owner = mode === "owner";
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.title = t("title");
     id("login-title").textContent = t("title");
     id("login-lang").textContent = t("lang");
     id("login-sub").textContent = t("sub");
-    id("login-mode").textContent = t(mode);
-    id("owner-email-label").textContent = t("email");
-    id("owner-email-label").hidden = email.hidden = !owner;
-    id("password-label").textContent = t(owner ? "password" : "code");
-    modeSwitch.textContent = t(owner ? "toWorker" : "toOwner");
+    id("login-mode").textContent = t("worker");
+    id("password-label").textContent = t("password");
     eye.textContent = t(pw.type === "password" ? "show" : "hide");
     go.textContent = t("signin");
     id("msg").textContent = status ? t(status) : "";
-    go.disabled = pw.disabled = eye.disabled = modeSwitch.disabled = busy || locked;
-    email.disabled = !owner || busy || locked;
+    go.disabled = pw.disabled = eye.disabled = busy || locked;
   }
 
   function hideDashboard() {
@@ -89,9 +83,16 @@
     }));
     if (attempt !== revision) return false;
     // A positive editor lookup is sufficient even if the optional viewer lookup fails.
-    var editor = !lookup[0].error && lookup[0].data && lookup[0].data.length > 0;
-    var viewer = !lookup[1].error && lookup[1].data && lookup[1].data.length > 0;
-    if (!editor && (lookup[0].error || lookup[1].error)) throw new Error("unavailable");
+    var mappedEditor = !lookup[0].error && lookup[0].data && lookup[0].data.length > 0;
+    var editor = false;
+    if(mappedEditor){
+      var effective = await client.rpc("is_rig_editor",{});
+      if(attempt!==revision)return false;
+      if(effective.error)throw new Error("unavailable");
+      editor = effective.data===true;
+    }
+    var viewer = mappedEditor || (!lookup[1].error && lookup[1].data && lookup[1].data.length > 0);
+    if (!viewer && (lookup[0].error || lookup[1].error)) throw new Error("unavailable");
     if (!editor && !viewer) {
       await client.auth.signOut({ scope: "local" });
       throw new Error("denied");
@@ -114,14 +115,6 @@
     lang = lang === "ar" ? "en" : "ar";
     update();
   });
-  modeSwitch.addEventListener("click", function () {
-    mode = mode === "owner" ? "worker" : "owner";
-    pw.value = "";
-    pw.type = "password";
-    status = "";
-    update();
-    (mode === "owner" ? email : pw).focus();
-  });
   eye.addEventListener("click", function () {
     pw.type = pw.type === "password" ? "text" : "password";
     update();
@@ -131,8 +124,7 @@
   id("signin").addEventListener("submit", async function (event) {
     event.preventDefault();
     if (busy || locked || !client) return;
-    var owner = mode === "owner", identifier = owner ? email.value.trim() : cfg.workerEmail;
-    if (!identifier || !pw.value) { status = owner ? "ownerEmpty" : "empty"; update(); return; }
+    if (!pw.value) { status = "empty"; update(); return; }
     var attempt = ++revision;
     var secret = pw.value;
     pw.value = "";
@@ -141,7 +133,7 @@
     status = "busy";
     update();
     try {
-      var result = await client.auth.signInWithPassword({ email: identifier, password: secret });
+      var result = await client.auth.signInWithPassword({ email: cfg.workerEmail, password: secret });
       if (result.error || !result.data || !result.data.session) throw new Error("failed");
       await showDashboard(result.data.session, attempt);
     } catch (error) {

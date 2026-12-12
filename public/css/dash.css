@@ -211,7 +211,6 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
     cursor: pointer; padding: 6px; }
   .sgeye:hover { color: var(--v-text, #e8eef5); }
 .page[hidden], .edlabel[hidden], .edin[hidden], .chip[hidden] { display: none !important; }
-.sgswitch { margin-block-start: 12px; }
 .sgfooter { display: flex; justify-content: flex-end; margin-block-start: 12px; }
 
 .rig-card-edit { margin-block-start: 8px; }
@@ -375,3 +374,6 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 .pm-template-item { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto; gap:.4rem .85rem; padding:.45rem 0; border-block-end:1px solid var(--v-border); }
 .pm-template-item bdi { overflow-wrap:anywhere; }
 @media(max-width:450px){.pm-template-item { grid-template-columns:minmax(0,1fr) auto; } .pm-template-item bdi:nth-child(2){grid-column:1;grid-row:2;} .pm-template-item bdi:nth-child(3){grid-column:2;grid-row:2;} }
+
+.pm-admin-assessment { border:1px solid var(--v-border); border-radius:.6rem; padding:.55rem .7rem; margin:.65rem 0; overflow-wrap:anywhere; }
+.pm-admin-assessment h4,.pm-admin-assessment p { margin:.2rem 0; }
