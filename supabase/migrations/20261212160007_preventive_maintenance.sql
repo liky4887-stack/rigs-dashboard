@@ -179,6 +179,10 @@ begin
   exists(select 1 from public.pm_actor_capabilities where user_id=actor and capability='approve') then
   select actor_id into reviewer from public.pm_approvals where work_order_id=p_order and action='review' and observed_revision=w.revision-1;
   if reviewer is null or reviewer=actor then raise exception 'independent final reviewer required' using errcode='42501'; end if;
+  if w.schedule_id is not null then
+   perform 1 from public.pm_schedules where id=w.schedule_id and lifecycle='scheduled' for update;
+   if not found then raise exception 'the scheduled occurrence is not open for completion' using errcode='55000'; end if;
+  end if;
   if exists(select 1 from jsonb_each(w.answers) q where q.value->>'status' in ('not_done','needs_repair')) then
    raise exception 'unresolved checklist items prevent final approval' using errcode='22023'; end if;
   next_state:='approved';

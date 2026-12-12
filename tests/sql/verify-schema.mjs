@@ -614,7 +614,7 @@ for(const photoVersion of [photo,wrongAsset])await db.query(`insert into storage
 await reset();await asRole('authenticated',READER);
 for(const photoVersion of [photo,wrongAsset])await db.query(`select public.verify_technical_document($1,$2,5,'Fixture attached photo checked')`,[photoVersion.id,goodDigest]);
 await reset();await asRole('authenticated',EDITOR);
-const attOrder=(await saveOrder(null,0,{t1:{status:'done',reading:3,unit:'rpm'}})).rows[0];
+const attOrder=(await db.query(`select * from public.save_pm_work_order(null,$1,null,0,'QA-ATTACH','2026-02-05',27,$2,'Fixture findings',null,null,0)`,[pmTemplate.id,JSON.stringify({t1:{status:'done',reading:3,unit:'rpm'}})])).rows[0];
 const attach=(v,rev=1)=>db.query(`select public.link_pm_attachment($1,$2,$3,'photo','Fixture evidence')`,[attOrder.id,rev,v]);
 await rejectProfile('cannot attach verified photo from another asset','22023',()=>attach(wrongAsset.id));
 await attach(photo.id);
@@ -645,5 +645,15 @@ await rejectProfile('summary does not create missing rigs','P0002',()=>rollup('f
 await reset();await asRole('authenticated',pmApprover);
 check('summary does not disclose staged document counts to a normal viewer',(await rollup('RD-1')).rows[0].x.staged_documents===null);
 await reset();await db.exec(summaryMigration);
+
+// A new work order may not approve an already completed scheduled occurrence.
+await asRole('authenticated',EDITOR);
+const another=(await saveOrder(null,0,{t1:{status:'done',reading:4,unit:'rpm'}})).rows[0];
+await db.query(`select public.transition_pm_order($1,1,'submit','Fixture')`,[another.id]);
+await reset();await asRole('authenticated',READER);
+await db.query(`select public.transition_pm_order($1,2,'review','Fixture')`,[another.id]);
+await reset();await asRole('authenticated',pmApprover);
+await rejectProfile('a completed scheduled occurrence cannot approve twice','55000',()=>db.query(`select public.transition_pm_order($1,3,'approve','Fixture')`,[another.id]));
+await reset();
 
 console.log(results.join("\n"));
