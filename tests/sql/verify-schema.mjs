@@ -549,4 +549,24 @@ await reset();
 await db.exec(pmMigration);
 check('maintenance rerun retains signed action trail',(await db.query(`select count(*)::int n from public.pm_approvals where work_order_id=$1`,[order.id])).rows[0].n===5);
 
+const importMigration=readFileSync('supabase/migrations/20261212160008_import_review.sql','utf8');
+await db.exec(importMigration);
+await asRole('authenticated',EDITOR);
+const inventoryRow=(seq,name,quarantine)=>db.query(`select * from public.stage_rig_import_member($1,'fixture.zip',$2,$3,'fixture.pdf',null,5,$4,$5,$6)`,['d'.repeat(64),seq,name,quarantine?null:'e'.repeat(64),quarantine?'unsafe_path':null,quarantine]);
+const a=(await inventoryRow(1,'folder/a.pdf',false)).rows[0];
+const again=(await inventoryRow(1,'folder/a.pdf',false)).rows[0];
+const duplicate=(await inventoryRow(2,'folder/b.pdf',false)).rows[0];
+const quarantine=(await inventoryRow(3,'../c.pdf',true)).rows[0];
+check('import retry is idempotent and matching bytes preserve separate originals',a.id===again.id&&a.id!==duplicate.id&&a.content_sha256===duplicate.content_sha256);
+const review=(id,asset,kind,reason)=>db.query(`select * from public.review_rig_import_member($1,$2,$3,$4)`,[id,asset,kind,reason]);
+await rejectProfile('quarantined original cannot be published or classified','55000',()=>review(quarantine.id,profileFirst.id,'reference','Fixture proof'));
+await rejectProfile('missing asset-match evidence stops classification','22023',()=>review(a.id,profileFirst.id,'historical_record',''));
+const reviewed=(await review(a.id,profileFirst.id,'historical_record','Fixture serial compared')).rows[0];
+check('review distinguishes historical records and does not create a fresh signature or publish anything',reviewed.state==='reviewed'&&reviewed.classification==='historical_record'&&reviewed.approved_profile_id===profileFirst.id&&(await db.query(`select count(*)::int n from public.maintenance_records`)).rows[0].n===1);
+await reset();await asRole('authenticated',READER);
+check('non-editor cannot read private import names',(await db.query(`select count(*)::int n from public.rig_import_review`)).rows[0].n===0);
+await reset();
+await db.exec(importMigration);
+check('import rerun retains quarantined and duplicate rows',(await db.query(`select count(*)::int n from public.rig_import_review`)).rows[0].n===3);
+
 console.log(results.join("\n"));

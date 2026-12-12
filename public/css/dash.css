@@ -282,3 +282,7 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 .pm-order { padding-block-start: 10px; border-top: 1px solid rgba(255,255,255,.12); margin-block: 14px; }
 .pm-event { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--v-muted); margin-block: .25rem; }
 .pm-event bdi { overflow-wrap: anywhere; }
+
+.import-review { margin-block: 12px; }
+.import-review summary { cursor: pointer; font-weight: 700; }
+.import-review article { margin-block: .5rem; overflow-wrap: anywhere; }

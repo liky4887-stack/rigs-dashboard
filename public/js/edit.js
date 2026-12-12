@@ -289,6 +289,7 @@
       bar.appendChild(xb);
     }
     host.insertBefore(bar, host.firstChild);
+    if (pRigEquipment(panel)) mountImportReview(host);
   }
 
   // Read-only viewers can open profiles; only editors receive the form.
@@ -314,6 +315,7 @@
     function draw(profile, message) {
       section.replaceChildren(el("h3", "", t("profile.title")));
       val("f.rig", rig);
+      if (profile) val("import.profile",profile.id);
       fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
       if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
       if (source === "equip_items" && row.grp) mountSpecifications(section, row, viewClient, active);
@@ -757,6 +759,47 @@
       }).catch(function () { if(current()) host.textContent=t("meter.unavailable"); });
     }
     refresh();
+  }
+
+  function pRigEquipment(panel) { return panel.split(":")[0] === "rig-equipment"; }
+  function mountImportReview(parent) {
+    var currentClient=client, epoch=mountVersion;
+    var host=el("details","card import-review");parent.appendChild(host);
+    host.appendChild(el("summary","",t("import.title")));
+    var list=el("div");host.appendChild(list);
+    function active(){return host.isConnected&&epoch===mountVersion;}
+    var after=null;
+    function refresh(){
+      var q=currentClient.from("rig_import_review").select("*").order("id",{ascending:true}).limit(25);
+      if(after)q=q.gt("id",after);
+      DB.optionalData(q).then(function(rows){
+        if(!active()||!rows){if(active())host.hidden=true;return;}
+        list.replaceChildren();
+        var nav=el("div","edrow");
+        if(after){var first=el("button","chip",t("import.first"));first.type="button";first.addEventListener("click",function(){after=null;refresh();});nav.appendChild(first);}
+        if(rows.length===25){var next=el("button","chip",t("import.next"));next.type="button";next.addEventListener("click",function(){after=rows[rows.length-1].id;refresh();});nav.appendChild(next);}
+        list.appendChild(nav);
+        if(!rows.length)list.appendChild(el("p","meta",t("import.empty")));
+        rows.forEach(function(r){
+          var card=el("article","card");
+          card.append(el("h3","",r.original_name),el("bdi","meta",r.archive_name+" · "+r.original_path),el("p","meta",t("import.state."+r.state)));
+          if(r.hold_reason)card.appendChild(el("bdi","meta",r.hold_reason));
+          if(r.classification) card.appendChild(el("p","meta",t("import.kind."+r.classification)+" · "+(r.reason||"")));
+          if(r.state==="needs_review"){
+            var check=el("button","chip gold-action",t("import.review"));check.type="button";card.appendChild(check);
+            check.addEventListener("click",function(){
+              featureForm("import.review",[{key:"asset",label:t("import.profile"),required:true},
+                {key:"kind",label:t("import.class"),type:[["",t("pm.choose")],["template",t("import.kind.template")],["historical_record",t("import.kind.historical_record")],["reference",t("import.kind.reference")]],required:true},
+                {key:"reason",label:t("import.evidence"),required:true,max:2000}],function(v){
+                return DB.equipmentRpc(currentClient,"review_rig_import_member",{p_row:r.id,p_asset:v.asset,p_kind:v.kind,p_reason:v.reason});
+              },active,refresh);
+            });
+          }
+          list.appendChild(card);
+        });
+      }).catch(function(){if(active())list.textContent=t("import.error");});
+    }
+    host.addEventListener("toggle",function(){if(host.open)refresh();});
   }
 
   window.RigEdit = {
