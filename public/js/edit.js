@@ -316,6 +316,7 @@
       val("f.rig", rig);
       fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
       if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
+      if (profile) mountMeterReadings(section, profile.id, viewClient, active);
       if (!isEditor) return;
       var edit = el("button", "chip gold-action", t("profile.edit")); edit.type = "button";
       edit.addEventListener("click", function () {
@@ -364,6 +365,65 @@
     }).catch(function () {
       if (active()) { section.hidden = false; section.textContent = t("profile.unavailable"); }
     });
+  }
+
+  function mountMeterReadings(parent, profileId, viewClient, active) {
+    var host = el("section", "asset-profile meter-profile");
+    parent.appendChild(host);
+    function current() { return active() && host.isConnected; }
+    function refresh() {
+      DB.loadMeterReadings(viewClient,profileId).then(function (data) {
+        if (!current() || !data.enabled) return;
+        host.replaceChildren(el("h3","",t("meter.title")));
+        if (!data.rows.length) host.appendChild(el("p","meta",t("meter.empty")));
+        else {
+          host.appendChild(el("p","meta",t("meter.latest")+" · "+data.rows[0].hours+" "+t("f.hours")));
+          var list = el("ul","meter-list");
+          data.rows.forEach(function (row) {
+            var li = el("li");
+            var ts = el("time","",new Date(row.read_at).toLocaleString(lang()==="ar"?"ar":"en")); ts.dateTime = row.read_at;
+            li.appendChild(ts);
+            li.appendChild(el("bdi","",String(row.hours)+" "+t("f.hours")+" · "+row.reading_source));
+            if (row.meter_replaced || row.notes) li.appendChild(el("bdi","",[row.meter_replaced?t("meter.replaced"):null,row.notes].filter(Boolean).join(" · ")));
+            list.appendChild(li);
+          });
+          host.appendChild(list);
+        }
+        if (!isEditor) return;
+        var add = el("button","chip gold-action",t("meter.add")); add.type="button";
+        add.addEventListener("click", function () {
+          if (!current()) return;
+          closeForm();
+          var card=el("div","edform"); card.appendChild(el("h3","",t("meter.add")));
+          var inp={};
+          [["time","datetime-local"],["hours","number"],["source","text"],["replaced","checkbox"],["notes","text"]].forEach(function(field){
+            var input=el("input","edin");input.id="meter-"+field[0];input.type=field[1];input.dir="auto";
+            if(field[0]==="hours"){input.min="0";input.step="any";} if(field[0]==="source")input.maxLength=500;if(field[0]==="notes")input.maxLength=2000;
+            inp[field[0]]=input;
+            var label=el("label","edlabel",t(field[0]==="hours"?"f.rhours":"meter."+field[0]));label.htmlFor=input.id;
+            card.appendChild(label);card.appendChild(input);
+          });
+          var status = el("div","edmsg");status.setAttribute("role","status");
+          var row=el("div","edrow"), save=el("button","chip on",t("edit.save")), cancel=el("button","chip",t("edit.cancel"));save.type=cancel.type="button";
+          cancel.addEventListener("click",closeForm);
+          save.addEventListener("click",function(){
+            if(!current()){closeForm();return;}
+            var dt=new Date(inp.time.value), h=Number(inp.hours.value), src=inp.source.value.trim(), notes=inp.notes.value.trim();
+            if(!inp.hours.value||!Number.isFinite(h)||h<0||!src||!Number.isFinite(dt.getTime())||(inp.replaced.checked&&!notes)){
+              status.textContent=t("meter.invalid");return;
+            }
+            save.disabled=cancel.disabled=true;
+            DB.appendMeterReading(viewClient,profileId,dt.toISOString(),h,src,inp.replaced.checked,notes)
+              .then(function(){if(current()){closeForm();refresh();}})
+              .catch(function(error){if(current()){save.disabled=cancel.disabled=false;status.textContent=t(error.code==="22023"?"meter.sequence":"edit.error");}});
+          });
+          row.append(save,cancel); card.append(row,status); document.getElementById("dashboard-page").appendChild(card);openForm=card;
+          inp.time.focus();
+        });
+        host.appendChild(add);
+      }).catch(function () { if(current()) host.textContent=t("meter.unavailable"); });
+    }
+    refresh();
   }
 
   window.RigEdit = {

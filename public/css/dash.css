@@ -273,3 +273,7 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 .asset-profile .row bdi { color: var(--v-text); overflow-wrap: anywhere; white-space: pre-wrap; text-align: end; }
 .asset-profile .row { align-items: start; }
 .asset-profile > button { margin-block-start: 12px; }
+
+.meter-list { padding-inline-start: 1.25rem; }
+.meter-list li { margin-block: 0.4rem; overflow-wrap: anywhere; }
+.meter-list li > * { margin-inline-end: 1rem; }

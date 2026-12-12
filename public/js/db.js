@@ -153,6 +153,22 @@
     });
   }
 
+  function loadMeterReadings(client, profileId) {
+    return client.from("operating_meter_readings").select("*").eq("profile_id", profileId)
+      .order("read_at", {ascending:false}).limit(100).then(function (res) {
+        if (res.error && ["42P01", "PGRST205"].includes(res.error.code)) return { enabled: false };
+        if (res.error) throw res.error;
+        return { enabled: true, rows: res.data || [] };
+      });
+  }
+  function appendMeterReading(client, profileId, readAt, hours, source, replaced, notes) {
+    return client.rpc("record_operating_meter", {p_profile_id:profileId,p_read_at:readAt,p_hours:hours,
+      p_reading_source:source,p_meter_replaced:replaced,p_notes:notes||null}).then(function(res){
+      if(res.error) throw res.error;
+      return res.data;
+    });
+  }
+
   function stripKeys(row) {
     var out = {};
     Object.keys(row).forEach(function (k) {
@@ -162,5 +178,5 @@
     return out;
   }
 
-  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow, archiveEquipmentItem: archiveEquipmentItem, loadAssetProfile: loadAssetProfile, saveAssetProfile: saveAssetProfile };
+  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow, archiveEquipmentItem: archiveEquipmentItem, loadAssetProfile: loadAssetProfile, saveAssetProfile: saveAssetProfile, loadMeterReadings: loadMeterReadings, appendMeterReading: appendMeterReading };
 });

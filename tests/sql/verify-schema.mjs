@@ -378,4 +378,23 @@ check("profile records one audit row for each real change",JSON.stringify(profil
 await db.exec(profilesMigration);
 check("reapplying profile migration preserves exact persisted profile",(await db.query(`select version from public.asset_profiles where id=$1`,[profileFirst.id])).rows[0].version===2);
 
+const meterMigration = readFileSync("supabase/migrations/20261212_meter_readings.sql", "utf8");
+await db.exec(meterMigration);
+const profileMeter=(when,hours,source,replaced,notes)=>db.query(`select * from public.record_operating_meter($1,$2,$3,$4,$5,$6)`,[profileFirst.id,when,hours,source,replaced,notes]);
+await asRole("authenticated", READER);
+await rejectProfile('viewer cannot append meter readings','42501',()=>profileMeter('2026-01-01',6,'Fixture',false,''));
+await reset();
+await asRole("authenticated", EDITOR);
+await profileMeter('2026-01-01',16,'Local fixture paper reading',false,null);
+await rejectProfile('decreasing hours require a documented replacement','22023',()=>profileMeter('2026-01-02',5,'Fixture',false,''));
+await rejectProfile('replacement requires note','23514',()=>profileMeter('2026-01-02',5,'Fixture',true,''));
+await profileMeter('2026-01-02',5,'Local fixture replacement',true,'Fixture meter changed');
+await rejectProfile('non-chronological insert denied','22023',()=>profileMeter('2025-12-31',200,'Fixture',false,''));
+await rejectProfile('direct meter update denied','42501',()=>db.query(`update public.operating_meter_readings set hours=0`));
+const readback=(await db.query(`select hours::text, recorded_by, reading_source, meter_replaced from public.operating_meter_readings where profile_id=$1 order by read_at`,[profileFirst.id])).rows;
+check('meter history retained through replacement, with source and authenticated user',readback.length===2 && readback[0].hours==='16' && readback[1].hours==='5' && readback[1].meter_replaced && readback[1].recorded_by===EDITOR.sub && readback[1].reading_source==='Local fixture replacement');
+await reset();
+await db.exec(meterMigration);
+check('meter migration rerun retains both readings',Number((await db.query(`select count(*) as n from public.operating_meter_readings`)).rows[0].n)===2);
+
 console.log(results.join("\n"));
