@@ -591,8 +591,9 @@
         viewClient.auth.getSession()
       ]).then(async function(data){
         if(!current()||!data[0]||!data[1])return;
-        var caps=await rpc("pm_action_capabilities",{});
+        var extras=await Promise.all([rpc("pm_action_capabilities",{}),data[0].length?DB.optionalData(viewClient.from("pm_order_attachments").select("*,pm_work_orders!inner(template_id),technical_document_versions(original_name)").in("pm_work_orders.template_id",data[0].map(function(x){return x.id;}))):Promise.resolve([])]);
         if(!current())return;
+        var caps=extras[0], attachmentRows=extras[1];
         var uid=data[3].data.session.user.id;
         var now=new Date(), today=localValue(now).slice(0,10);
         var meter=(data[2].rows||[])[0];
@@ -630,7 +631,12 @@
               if(event.note)log.appendChild(el("bdi","",event.note));
               row.appendChild(log);
             });
+            (attachmentRows||[]).filter(function(a){return a.work_order_id===order.id;}).forEach(function(a){
+              var an=(a.technical_document_versions||{}).original_name;
+              row.appendChild(el("p","meta",[label(a.kind),an||a.document_version_id,a.note].filter(Boolean).join(" · ")));
+            });
             if(isEditor&&uid===order.submitted_by&&["draft","returned"].includes(order.state)){
+              if(attachmentRows)add(row,"pm.addAttachment",function(){attachVersion(order);});
               add(row,"pm.editDraft",function(){editOrder(template,order,null);});
               add(row,"pm.submit",function(){changeOrder(order,"submit",false);});
             }
@@ -655,6 +661,7 @@
           signed.append(el("span","",label("approve")),el("bdi","",new Date(record.closed_at).toLocaleString(lang()==="ar"?"ar":"en")),el("bdi","",record.closed_by_label||record.closed_by));h.appendChild(signed);
           [w.findings,w.repair,w.parts].filter(Boolean).forEach(function(f){h.appendChild(el("p","meta",f));});
           if(record.supersedes_record_id)h.appendChild(el("p","meta",label("supersedes")+" · "+record.supersedes_record_id));
+          (record.frozen_attachments||[]).forEach(function(f){h.appendChild(el("p","meta",[label(f.kind),f.original_name,f.note].filter(Boolean).join(" · ")));});
           var corrected=data[0].some(function(tmp){return (tmp.pm_work_orders||[]).some(function(order){return order.corrects_record_id===record.id;});});
           if (isEditor && !corrected && Object.prototype.hasOwnProperty.call(record,"supersedes_record_id")) {
             add(h,"pm.correction",function(){
@@ -666,6 +673,21 @@
         if(!subview || ["pm","pm-history"].includes(subview)) panel.appendChild(history);
       }).catch(function(){if(current())panel.textContent=label("unavailable");});
     }
+    function attachVersion(order) {
+      DB.optionalData(viewClient.from("technical_document_assets").select("technical_documents(title,archived_at,technical_document_versions(id,original_name,revision,state))").eq("profile_id",profile)).then(function(rows){
+        if(!current()||!rows)return;
+        var versions=[];
+        rows.forEach(function(r){var d=r.technical_documents;if(!d||d.archived_at)return;(d.technical_document_versions||[]).forEach(function(v){
+          if(v.state==="current"||v.state==="superseded")versions.push([v.id,[d.title,v.original_name,v.revision,v.id].filter(Boolean).join(" · ")]);
+        });});
+        featureForm("pm.addAttachment",[
+          field("version",[["",label("chooseOriginal")]].concat(versions),true),
+          field("kind",[["attachment",label("attachment")],["photo",label("photo")]],true),
+          field("notes","text")
+        ],function(x){return rpc("link_pm_attachment",{p_order:order.id,p_revision:order.revision,p_version:x.version,p_kind:x.kind,p_note:x.notes||null});},current,refresh);
+      }).catch(function(){if(current())panel.appendChild(el("p","edmsg",label("unavailable")));});
+    }
+
     function addTemplate(){
       featureForm("pm.addTemplate",[field("code","text",true),field("name","text",true),field("reference","text",true),field("original","text"),field("definition","textarea",true)],function(v){
         // One authored checklist row per line, preserving exact approved instruction wording.
