@@ -1,0 +1,9 @@
+Mozilla PDF.js distribution (pdfjs-dist 6.5.438).
+Registry package: https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz
+Package integrity from npm: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==
+Upstream release: https://github.com/mozilla/pdf.js/releases/tag/v6.5.438 (commit 0a4153349dc473ba950fc17941c5ca7eda43c1de).
+Unmodified upstream core and worker builds with bundled font, ICC and decoder assets. QuickJS scripting assets are not shipped. Licenses accompany the relevant files. The viewer integration renders pages as pixels and does not include the upstream scripted viewer UI.
+Bundled Liberation Sans 1.x was replaced with the four unmodified Liberation Sans 2.1.5 files (SIL OFL 1.1), from Ubuntu's fonts-liberation2 2.1.5-1 distribution. The accompanying copyright file replaces the PDF.js package's notice for the older fonts only.
+https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-liberation2/fonts-liberation2_2.1.5-1_all.deb
+Binary package SHA-256: 787ae3c986eb6d61daa383aa7c3be2e55e4f9bf0f903047caeb4c066038ccaec
+Source: https://sources.debian.org/src/fonts-liberation2/2.1.5-1/README.md

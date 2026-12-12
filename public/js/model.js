@@ -40,7 +40,8 @@
         { id: "eqparts:" + i + suffix, label: "tree.eqparts" },
         { id: "eqpms:" + i + suffix, label: "tree.eqpms", children: [
           { id: "eqsheets:" + i + suffix, label: "tree.eqsheets" },
-          { id: "eqsched:" + i + suffix, label: "tree.eqsched" }
+          { id: "eqsched:" + i + suffix, label: "tree.eqsched" },
+          { id: "eqhistory:" + i + suffix, label: "pm.history" }
         ] }
       ] };
     }
@@ -189,7 +190,7 @@
 
   function equipmentFor(data, panel) {
     var segments = panel.split(":");
-    if (!/^(eq|eqbm|eqparts|eqpms|eqsheets|eqsched)$/.test(segments[0])) return null;
+    if (!/^(eq|eqbm|eqparts|eqpms|eqsheets|eqsched|eqhistory)$/.test(segments[0])) return null;
     var id = segments[1];
     // Numeric positions are accepted for legacy pure-model callers only; UI IDs
     // always use actual equipment IDs (UUIDs in the database).

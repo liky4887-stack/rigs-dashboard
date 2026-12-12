@@ -23,7 +23,7 @@
     }
   };
   var DB = window.RigDb, cfg = window.RigConfig || {};
-  var lang = "ar", mode = "worker", status = "busy", busy = true, revision = 0, client, locked = false;
+  var lang = "ar", mode = "worker", status = "busy", busy = true, revision = 0, client, locked = false, localSignOut = false;
   function id(name) { return document.getElementById(name); }
   var login = id("login-page"), pw = id("pw"), eye = id("eye"), email = id("owner-email"), go = id("go");
   var modeSwitch = id("login-switch");
@@ -68,18 +68,18 @@
     update();
   }
 
-  function signOut() {
-    onSignedOut();
-    busy = true;
-    update();
-    client.auth.signOut({ scope: "local" }).then(function (result) {
-      if (result && result.error) throw result.error;
-      onSignedOut();
-    }).catch(function () {
-      status = "unavailable";
-      busy = false;
-      update();
-    });
+  async function signOut() {
+    if(localSignOut)return;
+    localSignOut=true;
+    revision++;
+    hideDashboard();
+    busy=true;status="";update();
+    try{
+      var result=await client.auth.signOut({scope:"local"});
+      if(result&&result.error)throw result.error;
+      status="";
+    }catch(_){status="unavailable";}
+    finally{localSignOut=false;busy=false;update();}
   }
 
   async function showDashboard(session, attempt) {
@@ -168,7 +168,7 @@
       client = DB.createClient();
       if (client.auth.onAuthStateChange) {
         client.auth.onAuthStateChange(function (event) {
-          if (event === "SIGNED_OUT") onSignedOut();
+          if (event === "SIGNED_OUT" && !localSignOut) onSignedOut();
         });
       }
       var attempt = ++revision;

@@ -231,3 +231,14 @@ test('new equipment branches stay inside their existing category and order the w
  assert.deepStrictEqual(n.children[1].children.map(x=>x.id.split(':')[0]),['item-lib-maintenance','item-lib-parts','item-lib-operation']);
  assert.deepStrictEqual(n.children[3].children.map(x=>x.id.split(':')[0]),['item-pm-templates','item-pm-schedules','item-pm-history']);
 });
+
+
+test("legacy technical workflows keep original tree nodes and stable source identity", () => {
+  const example = { ...DATA, equipment: [{ id: "e0000000-0000-0000-0000-000000000001", name: "Legacy fixture", rig: DATA.rigs[0].id }] };
+  const legacy = M.treeFor(example)[0].children[0].children[0].children.find(n => n.id.startsWith("eq:"));
+  const sid = example.equipment[0].id, end = ':' + sid + ':rig-0';
+  assert.deepStrictEqual(legacy.children.map(n => n.id), ['eqbm','eqparts','eqpms'].map(p => p + end));
+  assert.deepStrictEqual(legacy.children[0].children.map(n => n.id), ['service','parts','operation'].map(p => 'eqbm:' + sid + ':' + p + ':rig-0'));
+  assert.deepStrictEqual(legacy.children[2].children.map(n => n.id), ['eqsheets','eqsched','eqhistory'].map(p => p + end));
+  assert.strictEqual(M.equipmentFor(example,'eqhistory'+end).id,sid);
+});

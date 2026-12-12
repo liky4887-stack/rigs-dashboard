@@ -79,7 +79,7 @@
         chip.type = "button";
         chip.dataset.node = node.id;
         buttons.set(node.id, chip);
-        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|eqgrp|eqitem|item-[a-z-]+|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(node.id)) {
+        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|eqhistory|eqgrp|eqitem|item-[a-z-]+|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(node.id)) {
           chip.classList.add("equipment-nav");
         }
         if (current === node.id) {
@@ -289,6 +289,7 @@
       if (!rig && window.RigEdit) window.RigEdit.decorateRigCard(c, r);
       grid.appendChild(c);
     });
+    if(!rig&&window.RigEdit)window.RigEdit.mountPortfolioSummary(w);
     w.appendChild(grid);
     if(rig&&window.RigEdit)window.RigEdit.mountRigSummary(w,rig);
     return w;
@@ -359,6 +360,7 @@
     var eq = M.equipmentFor(DATA, id);
     if (eq) {
       if (p[0] === "eq") return eq.name;
+      if (p[0] === "eqhistory") return eq.name + " · " + t("pm.history");
       if (p[0] === "eqbm" && M.MANUAL_KIND[p[2]]) return eq.name + " · " + t("tree.m" + p[2]);
       return eq.name + " · " + t("tree." + p[0]);
     }
@@ -382,10 +384,15 @@
       else p.appendChild(el("h2", "", rig.id + " · " + t("tree.equipment")));
       p.appendChild(el("p", "meta", t(count ? "p.equipmentSelect" : "p.equipmentUnverified")));
     }
-    else if (key[0] === "eq" || key[0] === "eqpms") {
+    else if (key[0] === "eq" || key[0] === "eqpms" || key[0] === "eqhistory") {
       p = el("div");
-      p.appendChild(el("h2", "", leafTitle(current)));
-      p.appendChild(el("p", "meta", t("p.equipmentCategory")));
+      if(key[0]==="eqhistory"){
+        var h=el("h2"), a=M.equipmentFor(DATA,current);
+        h.append(el("bdi","",a?a.name:"")," · ",t("pm.history"));p.appendChild(h);
+      }else{
+        p.appendChild(el("h2", "", leafTitle(current)));
+        p.appendChild(el("p", "meta", t("p.equipmentCategory")));
+      }
     }
     else if (key[0] === "eqgrp" || key[0] === "eqitem") {
       var grp = DATA.equipGroups && DATA.equipGroups[+key[1]];
@@ -454,9 +461,11 @@
     host.appendChild(p);
     if (window.RigEdit) {
       window.RigEdit.decorate(host, current);
-      if (key[0] === "eq") {
-        var legacyAsset = M.equipmentFor(DATA, current);
-        if (legacyAsset) window.RigEdit.mountAssetProfile(p, "equipment", legacyAsset, legacyAsset.rig);
+      var legacyAsset = M.equipmentFor(DATA, current);
+      if (legacyAsset) {
+        var legacyView={eq:null,eqbm:"library",eqparts:"spares",eqpms:"pm",eqsheets:"pm-templates",eqsched:"pm-schedules",eqhistory:"pm-history"}[key[0]];
+        if(key[0]==="eqbm"&&M.MANUAL_KIND[key[2]])legacyView="lib-"+(key[2]==="service"?"maintenance":key[2]);
+        if(legacyView!==undefined)window.RigEdit.mountAssetProfile(p,"equipment",legacyAsset,legacyAsset.rig,legacyView);
       } else if (key[0] === "eqitem") {
         var asset = DATA.equipItems[+key[1]];
         var group = asset && DATA.equipGroups.find(function (g) { return g.id === asset.grp; });
