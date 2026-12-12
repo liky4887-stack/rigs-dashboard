@@ -294,7 +294,7 @@
 
   // Read-only viewers can open profiles; only editors receive the form.
   // Detached panels cannot render stale replies after navigation or sign-out.
-  function mountAssetProfile(host, source, row, rig) {
+  function mountAssetProfile(host, source, row, rig, subview) {
     if (!client || !row || !row.id) return;
     var section = el("section", "card asset-profile");
     section.setAttribute("aria-label", t("profile.title"));
@@ -314,13 +314,21 @@
     }
     function draw(profile, message) {
       section.replaceChildren(el("h3", "", t("profile.title")));
-      val("f.rig", rig);
-      if (profile) val("import.profile",profile.id);
-      fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
+      if(!subview||subview === "profile"){
+        val("f.rig", rig);
+        if(profile)val("import.profile",profile.id);
+        fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
+      } else if(profile) section.replaceChildren();
+      else section.appendChild(el("p","meta",t("profile.requiredForWorkflow")));
       if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
-      if (source === "equip_items" && row.grp) mountSpecifications(section, row, viewClient, active);
-      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); mountTechnicalLibrary(section, profile.id, viewClient, active); mountPreventiveMaintenance(section, profile.id, viewClient, active); mountSpareParts(section,profile.id,viewClient,active); }
-      if (!isEditor) return;
+      if ((!subview || subview === "profile") && source === "equip_items" && row.grp) mountSpecifications(section, row, viewClient, active);
+      if (profile) {
+        if(!subview || subview === "profile") { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); }
+        if(!subview || subview === "library" || subview.startsWith("lib-")) mountTechnicalLibrary(section, profile.id, viewClient, active, subview && subview.startsWith("lib-") ? subview.slice(4) : null);
+        if(!subview || subview.startsWith("pm")) mountPreventiveMaintenance(section, profile.id, viewClient, active, subview);
+        if(!subview || subview === "spares") mountSpareParts(section,profile.id,viewClient,active);
+      }
+      if (!isEditor || (subview && subview!=="profile" && profile)) return;
       var edit = el("button", "chip gold-action", t("profile.edit")); edit.type = "button";
       edit.addEventListener("click", function () {
         if (!active()) return;
@@ -413,7 +421,7 @@
     var sha=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
     return {mime:DOC_MIME[ext],sha:Array.from(sha,function(x){return x.toString(16).padStart(2,"0");}).join("")};
   }
-  function mountTechnicalLibrary(parent,profile,viewClient,active) {
+  function mountTechnicalLibrary(parent,profile,viewClient,active,onlyCategory) {
     var panel=el("section","asset-profile library-profile");parent.appendChild(panel);
     function current(){return active()&&panel.isConnected;}
     function refresh(){
@@ -426,7 +434,7 @@
           panel.replaceChildren(el("h3","",t("library.title")));
           var filter=el("input","edin");filter.type="search";filter.placeholder=t("library.search");filter.setAttribute("aria-label",filter.placeholder);
           var lists=el("div");panel.append(filter,lists);
-          var categories=["maintenance","parts","operation"];
+          var categories=onlyCategory?[onlyCategory]:["maintenance","parts","operation"];
           function show() {
             lists.replaceChildren();
             var needle=filter.value.trim().toLocaleLowerCase();
@@ -566,7 +574,7 @@
     refresh();
   }
 
-  function mountPreventiveMaintenance(parent, profile, viewClient, active) {
+  function mountPreventiveMaintenance(parent, profile, viewClient, active, subview) {
     var panel=el("section","asset-profile pm-profile");parent.appendChild(panel);
     function current(){return active()&&panel.isConnected;}
     function label(key){return t("pm."+key);}
@@ -590,9 +598,9 @@
         var meter=(data[2].rows||[])[0];
         var hrs=meter&&!meter.meter_replaced?Number(meter.hours):null;
         panel.replaceChildren(el("h3","",label("title")));
-        if(isEditor)add(panel,"pm.addTemplate",addTemplate);
+        if(isEditor&&(!subview||["pm","pm-templates"].includes(subview)))add(panel,"pm.addTemplate",addTemplate);
         if(!data[0].length)panel.appendChild(el("p","meta",label("empty")));
-        data[0].slice().sort(function(a,b){return String(b.created_at).localeCompare(String(a.created_at));}).forEach(function(template){
+        if(subview!=="pm-history") data[0].slice().sort(function(a,b){return String(b.created_at).localeCompare(String(a.created_at));}).forEach(function(template){
           var box=el("article","card pm-template");
           box.appendChild(el("h3","",template.title));
           box.appendChild(el("bdi","meta",template.template_code+" · "+template.revision+" · "+template.approved_reference));
@@ -647,7 +655,7 @@
           [w.findings,w.repair,w.parts].filter(Boolean).forEach(function(f){h.appendChild(el("p","meta",f));});
           history.appendChild(h);
         });
-        panel.appendChild(history);
+        if(!subview || ["pm","pm-history"].includes(subview)) panel.appendChild(history);
       }).catch(function(){if(current())panel.textContent=label("unavailable");});
     }
     function addTemplate(){

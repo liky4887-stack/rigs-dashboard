@@ -222,3 +222,12 @@ test('maintenance due status uses explicit approved thresholds and holds uncerta
   assert.strictEqual(model.pmDueStatus({...row,trigger_mode:'all'},'2026-02-11',31),'overdue');
   assert.strictEqual(model.pmDueStatus({...row,lifecycle:'deferred'},'2026-02-11',31),'deferred');
 });
+
+test('new equipment branches stay inside their existing category and order the workflow leaves', () => {
+ const d={...DATA,equipGroups:[{id:'fixture-group',rig:DATA.rigs[0].id,name:'Fixture',defaultEngines:false}],equipItems:[{grp:'fixture-group',name:'Fixture',archiveSupported:true}]};
+ const n=M.treeFor(d)[0].children[0].children[0].children[0].children[0];
+ assert.strictEqual(n.id,'eqitem:0:rig-0');
+ assert.deepStrictEqual(n.children.map(x=>x.id.split(':')[0]),['item-profile','item-library','item-spares','item-pm']);
+ assert.deepStrictEqual(n.children[1].children.map(x=>x.id.split(':')[0]),['item-lib-maintenance','item-lib-parts','item-lib-operation']);
+ assert.deepStrictEqual(n.children[3].children.map(x=>x.id.split(':')[0]),['item-pm-templates','item-pm-schedules','item-pm-history']);
+});

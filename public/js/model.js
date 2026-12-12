@@ -58,7 +58,27 @@
         if (g.rig !== rig.id) return;
         var items = [];
         (data.equipItems || []).forEach(function (x, xi) {
-          if (x.grp === g.id) items.push({ id: "eqitem:" + xi + ":rig-" + i, raw: x.name });
+          if (x.grp !== g.id) return;
+          var id = "eqitem:" + xi + ":rig-" + i;
+          var item = {id:id,raw:x.name};
+          if(x.archiveSupported) {
+            var end = ":" + xi + ":rig-" + i;
+            item.children = [
+              {id:"item-profile"+end,label:"profile.title"},
+              {id:"item-library"+end,label:"library.title",children:[
+                {id:"item-lib-maintenance"+end,label:"library.maintenance"},
+                {id:"item-lib-parts"+end,label:"library.parts"},
+                {id:"item-lib-operation"+end,label:"library.operation"}
+              ]},
+              {id:"item-spares"+end,label:"tree.eqparts"},
+              {id:"item-pm"+end,label:"pm.title",children:[
+                {id:"item-pm-templates"+end,label:"tree.eqsheets"},
+                {id:"item-pm-schedules"+end,label:"tree.eqsched"},
+                {id:"item-pm-history"+end,label:"pm.history"}
+              ]}
+            ];
+          }
+          items.push(item);
         });
         var gn = { id: "eqgrp:" + gi + ":rig-" + i, raw: g.name };
         if (g.defaultEngines && g.name === "محركات") { gn.label = "tree.engines"; delete gn.raw; }

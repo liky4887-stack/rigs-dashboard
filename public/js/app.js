@@ -79,7 +79,7 @@
         chip.type = "button";
         chip.dataset.node = node.id;
         buttons.set(node.id, chip);
-        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|eqgrp|eqitem|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(node.id)) {
+        if (/^(rig-equipment|eq|eqbm|eqparts|eqpms|eqsheets|eqsched|eqgrp|eqitem|item-[a-z-]+|rqbm|rqparts|rqpms|rqsheets|rqsched):/.test(node.id)) {
           chip.classList.add("equipment-nav");
         }
         if (current === node.id) {
@@ -216,7 +216,7 @@
           // the +/− badge toggles; the node body only reveals (his "touch and they appear")
           if (ev.target.classList.contains("dg-plus")) { expanded[n.id] = !expanded[n.id]; renderDiagram(); return; }
           if (!expanded[n.id]) expanded[n.id] = true;
-          if (n.id === "root" || /^(rig|rig-equipment|eq|eqbm|eqpms|eqgrp):/.test(n.id)) {
+          if (n.id === "root" || /^(rig|rig-equipment|eq|eqbm|eqpms|eqgrp|eqitem|item-[a-z-]+):/.test(n.id)) {
             current = n.id;
             render();
             return;
@@ -369,6 +369,8 @@
     host.textContent = "";
     var p;
     var key = current.split(":");
+    var subview = key[0].startsWith("item-") ? key[0].slice(5) : null;
+    if (subview) key[0] = "eqitem";
     if (current === "root") p = panelRoot();
     else if (key[0] === "rig") p = panelRoot(DATA.rigs[+key[1]]);
     else if (key[0] === "rig-equipment") {
@@ -400,7 +402,7 @@
           field.appendChild(el("b", "", show(values[n + 1])));
           xcard.appendChild(field);
         });
-        p.appendChild(xcard);
+        if(!subview||subview === "profile")p.appendChild(xcard);
       }
       else if (M.panelRecords(DATA, current).length) {
         p = el("div");
@@ -457,7 +459,7 @@
       } else if (key[0] === "eqitem") {
         var asset = DATA.equipItems[+key[1]];
         var group = asset && DATA.equipGroups.find(function (g) { return g.id === asset.grp; });
-        if (group) window.RigEdit.mountAssetProfile(p, "equip_items", asset, group.rig);
+        if (group) window.RigEdit.mountAssetProfile(p, "equip_items", asset, group.rig, subview);
       }
     }
   }
@@ -486,7 +488,7 @@
   function remapNode(id, maps) {
     var p = id.split(":"), kind = p[0];
     if (p.length === 1) return id;
-    var map = kind === "eqgrp" ? maps.groups : kind === "eqitem" ? maps.items :
+    var map = kind === "eqgrp" ? maps.groups : (kind === "eqitem" || kind.startsWith("item-")) ? maps.items :
       /^eq/.test(kind) ? maps.equipment : /^(rig|rig-|rq)/.test(kind) ? maps.rigs : null;
     if (map && /^\d+$/.test(p[1])) {
       if (map[+p[1]] == null) return null;
