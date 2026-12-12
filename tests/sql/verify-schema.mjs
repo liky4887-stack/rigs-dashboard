@@ -634,4 +634,16 @@ check('new correction preserves original attachment references',(await db.query(
 await reset();await db.exec(attachmentsMigration);
 check('attachment migration re-run preserves frozen originals',(await db.query(`select frozen_attachments from public.maintenance_records where id=$1`,[frozenPhoto.id])).rows[0].frozen_attachments.length===1);
 
+const summaryMigration=readFileSync('supabase/migrations/20261212160012_rig_summary.sql','utf8');
+await db.exec(summaryMigration);
+const rollup=(rig)=>db.query(`select public.rig_work_summary($1) as x`,[rig]);
+await asRole('anon',null);await rejectProfile('anonymous cannot read rig summary','42501',()=>rollup('RD-1'));await reset();
+await asRole('authenticated',EDITOR);
+const summary1=(await rollup('RD-1')).rows[0].x, summary2=(await rollup('RD-2')).rows[0].x;
+check('summary uses separate asset sources and limits maintenance/document data to the selected rig',summary1.categorized_assets>summary2.categorized_assets&&summary1.approved_history===3&&summary2.approved_history===0&&summary1.current_documents===1);
+await rejectProfile('summary does not create missing rigs','P0002',()=>rollup('fixture missing'));
+await reset();await asRole('authenticated',pmApprover);
+check('summary does not disclose staged document counts to a normal viewer',(await rollup('RD-1')).rows[0].x.staged_documents===null);
+await reset();await db.exec(summaryMigration);
+
 console.log(results.join("\n"));

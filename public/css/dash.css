@@ -291,3 +291,6 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 .pm-template > .meta { display: block; overflow-wrap: anywhere; }
 .pm-template > .chip { max-width: 100%; white-space: normal; margin-block: .35rem; margin-inline-end: .4rem; }
 .pm-template .row { flex-wrap: wrap; }
+
+.rig-summary { margin-block: 12px; }
+.rig-summary summary { cursor:pointer; font-weight:700; margin-block-end: .5rem; }

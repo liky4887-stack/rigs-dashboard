@@ -900,6 +900,31 @@
     refresh();
   }
 
+  function mountRigSummary(parent, rig) {
+    if (!client || !rig) return;
+    var readClient=client, mount=mountVersion;
+    var box=el("details","card rig-summary");box.appendChild(el("summary","",t("summary.title")));
+    var body=el("div");box.appendChild(body);parent.appendChild(box);
+    var loading=false, read=false;
+    box.addEventListener("toggle",function(){
+      if(!box.open||loading||read)return;
+      loading=true; body.textContent=t("summary.loading");
+      DB.equipmentRpc(readClient,"rig_work_summary",{p_rig:rig.id}).then(function(r){
+        if(mount!==mountVersion||!box.isConnected)return;
+        read=true;body.replaceChildren();
+        var fmt=new Intl.NumberFormat(lang());
+        ["legacy_assets","categorized_assets","profiles","status_unrecorded","identification_incomplete","current_documents","staged_documents","work_for_review","work_returned","approved_history"].forEach(function(k){
+          if(r[k]==null)return;
+          var row=el("div","row");row.append(el("span","",t("summary."+k)),el("bdi","",fmt.format(r[k])));body.appendChild(row);
+        });
+        body.appendChild(el("p","meta",t("summary.caveat")));
+      }).catch(function(e){
+        if(mount!==mountVersion||!box.isConnected)return;
+        body.textContent=t(["PGRST202","42883"].includes(e.code)?"summary.notReady":"summary.unavailable");
+      }).finally(function(){loading=false;});
+    });
+  }
+
   function pRigEquipment(panel) { return panel.split(":")[0] === "rig-equipment"; }
   function mountImportReview(parent) {
     var currentClient=client, epoch=mountVersion;
@@ -943,6 +968,7 @@
 
   window.RigEdit = {
     mountAssetProfile: mountAssetProfile,
+    mountRigSummary: mountRigSummary,
     configure: function (authClient, role) {
       mountVersion++;
       closeForm();

@@ -290,6 +290,7 @@
       grid.appendChild(c);
     });
     w.appendChild(grid);
+    if(rig&&window.RigEdit)window.RigEdit.mountRigSummary(w,rig);
     return w;
   }
 
