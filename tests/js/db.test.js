@@ -138,3 +138,14 @@ test("archive interface is compatible with existing deployments and hides archiv
   await DB.archiveEquipmentItem(c, "item-1", "Audit reason");
   assert.deepEqual(c.calls, [{ fn: "archive_equipment_item", args: { p_id: "item-1", p_reason: "Audit reason" } }]);
 });
+
+test("profiles use the requested source ID and fail closed on non-schema errors", async () => {
+  const observed = [];
+  function reader(result) {
+    return { from(table) { observed.push(table); return { select() { return { eq(key,id) { observed.push(key,id); return Promise.resolve(result); } }; } }; } };
+  }
+  assert.deepEqual(await DB.loadAssetProfile(reader({data:[{id:"profile"}]}),"equipment","legacy-id"),{enabled:true,profile:{id:"profile"}});
+  assert.deepEqual(observed,["asset_profiles","equipment_id","legacy-id"]);
+  assert.deepEqual(await DB.loadAssetProfile(reader({error:{code:"PGRST205"}}),"equip_items","existing"),{enabled:false});
+  await assert.rejects(DB.loadAssetProfile(reader({error:{code:"42501"}}),"equip_items","existing"), e=>e.code==="42501");
+});

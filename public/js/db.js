@@ -136,6 +136,23 @@
     });
   }
 
+  function loadAssetProfile(client, source, id) {
+    var field = source === "equipment" ? "equipment_id" : "item_id";
+    return client.from("asset_profiles").select("*").eq(field, id).then(function (res) {
+      if (res.error && ["42P01", "PGRST205"].includes(res.error.code)) return { enabled: false };
+      if (res.error) throw res.error;
+      return { enabled: true, profile: (res.data || [])[0] || null };
+    });
+  }
+
+  function saveAssetProfile(client, source, id, version, fields, reason) {
+    return client.rpc("save_asset_profile", { p_source: source, p_source_id: id,
+      p_version: version, p_fields: fields, p_reason: reason || null }).then(function (res) {
+      if (res.error) throw res.error;
+      return res.data;
+    });
+  }
+
   function stripKeys(row) {
     var out = {};
     Object.keys(row).forEach(function (k) {
@@ -145,5 +162,5 @@
     return out;
   }
 
-  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow, archiveEquipmentItem: archiveEquipmentItem };
+  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow, archiveEquipmentItem: archiveEquipmentItem, loadAssetProfile: loadAssetProfile, saveAssetProfile: saveAssetProfile };
 });

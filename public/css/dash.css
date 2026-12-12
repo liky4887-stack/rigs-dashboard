@@ -268,3 +268,8 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
   }
   .edform { box-shadow: 0 8px 24px rgba(0,0,0,.45); }
 }
+
+.asset-profile { margin-block-start: 12px; }
+.asset-profile .row bdi { color: var(--v-text); overflow-wrap: anywhere; white-space: pre-wrap; text-align: end; }
+.asset-profile .row { align-items: start; }
+.asset-profile > button { margin-block-start: 12px; }

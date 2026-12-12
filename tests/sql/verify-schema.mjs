@@ -351,4 +351,31 @@ check("archive records exactly one server-derived actor and reason", JSON.string
 await db.exec(archiveMigration);
 check("archive migration rerun preserves archive and audit", (await db.query(`select id from public.equip_items where id=$1 and archived_at is not null`,[fixtureId])).rows.length === 1 && (await db.query(`select actor from public.change_log where record_id=$1 and action='archive'`,[fixtureId])).rows.length === 1);
 
+const profilesMigration = readFileSync("supabase/migrations/20261212_equipment_profiles.sql", "utf8");
+await db.exec(profilesMigration);
+const groupForProfile = (await db.query(`select id from public.equip_groups where rig='RD-1' limit 1`)).rows[0].id;
+await asRole("authenticated", EDITOR);
+const profileItem = (await db.query(`select public.save_record('equip_items',$1) result`,[JSON.stringify({grp:groupForProfile,name:"Isolated profile test"})])).rows[0].result.id;
+const profileEditorSave = (source,id,v,fields)=> db.query(`select * from public.save_asset_profile($1,$2,$3,$4,'profile fixture')`,[source,id,v,JSON.stringify(fields)]);
+const profileFirst=(await profileEditorSave('equip_items',profileItem,0,{department:'Fixture Dept',notes:'Retain on partial edit'})).rows[0];
+const profileSecond=(await profileEditorSave('equip_items',profileItem,1,{location:'Fixture Location',commissioned_on:'2026-01-02'})).rows[0];
+check("profile persists by original item ID, carries optional fields and preserves partial update", profileFirst.id===profileSecond.id && profileSecond.item_id===profileItem && profileSecond.version===2 && profileSecond.department==='Fixture Dept' && profileSecond.notes==='Retain on partial edit' && profileSecond.location==='Fixture Location' && profileSecond.model===null);
+async function rejectProfile(label,code,fn) {
+  let actual;try { await fn(); } catch(e) { actual=e.code; }
+  check(label,actual===code,actual);
+}
+await rejectProfile('stale profile edit denied', '40001', ()=>profileEditorSave('equip_items',profileItem,1,{notes:'Stale change'}));
+await rejectProfile('duplicate item identity fields not writable in separate profile','22023',()=>profileEditorSave('equip_items',profileItem,2,{manufacturer:'Wrong surface'}));
+await rejectProfile('unknown asset cannot own a profile','P0002',()=>profileEditorSave('equip_items','10000000-0000-0000-0000-000000000001',0,{notes:'Unknown'}));
+await rejectProfile('archived asset cannot gain any profile','P0002',()=>profileEditorSave('equip_items',fixtureId,0,{notes:'Archived'}));
+await rejectProfile('profile scope cannot be overwritten','22023',()=>profileEditorSave('equip_items',profileItem,2,{item_id:profileItem}));
+await reset();
+await asRole("authenticated", READER);
+await rejectProfile('non-editor profile save denied','42501',()=>profileEditorSave('equip_items',profileItem,2,{notes:'Denied'}));
+await reset();
+const profileAudit = (await db.query(`select action from public.change_log where table_name='asset_profiles' and record_id=$1 order by id`,[profileFirst.id])).rows.map(({action})=>action);
+check("profile records one audit row for each real change",JSON.stringify(profileAudit)===JSON.stringify(["insert","update"]));
+await db.exec(profilesMigration);
+check("reapplying profile migration preserves exact persisted profile",(await db.query(`select version from public.asset_profiles where id=$1`,[profileFirst.id])).rows[0].version===2);
+
 console.log(results.join("\n"));

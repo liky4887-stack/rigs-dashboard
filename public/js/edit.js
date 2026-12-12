@@ -291,7 +291,83 @@
     host.insertBefore(bar, host.firstChild);
   }
 
+  // Read-only viewers can open profiles; only editors receive the form.
+  // Detached panels cannot render stale replies after navigation or sign-out.
+  function mountAssetProfile(host, source, row, rig) {
+    if (!client || !row || !row.id) return;
+    var section = el("section", "card asset-profile");
+    section.setAttribute("aria-label", t("profile.title"));
+    host.appendChild(section);
+    var viewClient = client, version = mountVersion;
+    var labels = { manufacturer: "f.manufacturer", model: "f.model", serial: "f.serial", asset_no: "f.asset",
+      department: "profile.department", location: "tree.location", installed_on: "profile.installed", commissioned_on: "profile.commissioned", notes: "profile.notes" };
+    var fields = Object.keys(labels).filter(function (key) {
+      return source === "equipment" || !["manufacturer","model","serial","asset_no"].includes(key);
+    });
+    function active() { return version === mountVersion && section.isConnected; }
+    function val(key, v) {
+      var p = el("div", "row");
+      p.appendChild(el("span", "", t(key)));
+      var b = el("bdi", "", v == null || v === "" ? t("p.unset") : v);
+      p.appendChild(b); section.appendChild(p);
+    }
+    function draw(profile, message) {
+      section.replaceChildren(el("h3", "", t("profile.title")));
+      val("f.rig", rig);
+      fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
+      if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
+      if (!isEditor) return;
+      var edit = el("button", "chip gold-action", t("profile.edit")); edit.type = "button";
+      edit.addEventListener("click", function () {
+        if (!active()) return;
+        closeForm();
+        var card = el("div", "edform");
+        card.appendChild(el("h3", "", t("profile.edit")));
+        var inputs = {};
+        fields.forEach(function (key) {
+          var input = el(key === "notes" ? "textarea" : "input", "edin");
+          if (key !== "notes") input.type = key.endsWith("_on") ? "date" : "text";
+          input.id = "profile-" + key; input.dir = "auto";
+          if (key !== "notes") input.maxLength = 500; else input.maxLength = 4000;
+          input.value = profile && profile[key] || "";
+          var label = el("label", "edlabel", t(labels[key])); label.htmlFor = input.id;
+          inputs[key] = input; card.appendChild(label); card.appendChild(input);
+        });
+        var reason = el("input", "edin"); reason.id = "profile-reason"; reason.type = "text"; reason.maxLength = 2000; reason.dir = "auto";
+        var label = el("label", "edlabel", t("edit.reason")); label.htmlFor = reason.id; card.appendChild(label); card.appendChild(reason);
+        var actions = el("div", "edrow");
+        var save = el("button", "chip on", t("edit.save")); save.type = "button";
+        var cancel = el("button", "chip", t("edit.cancel")); cancel.type = "button";
+        var status = el("div", "edmsg"); status.setAttribute("role", "status");
+        cancel.addEventListener("click", function () { closeForm(); if (active()) edit.focus(); });
+        save.addEventListener("click", function () {
+          if (!active()) { closeForm(); return; }
+          var values = {};
+          Object.keys(inputs).forEach(function (key) { values[key] = inputs[key].value.trim() || null; });
+          save.disabled = cancel.disabled = true;
+          DB.saveAssetProfile(viewClient, source, row.id, profile ? profile.version : 0, values, reason.value.trim())
+            .then(function (updated) { if (active()) { closeForm(); draw(updated, t("edit.saved")); } })
+            .catch(function (err) { if (active()) { save.disabled = cancel.disabled = false; status.textContent = t(err.code === "40001" ? "profile.stale" : "edit.error"); } });
+        });
+        actions.appendChild(save); actions.appendChild(cancel); card.appendChild(actions); card.appendChild(status);
+        document.getElementById("dashboard-page").appendChild(card); openForm = card;
+        inputs[fields[0]].focus({preventScroll:true});
+      });
+      section.appendChild(edit);
+    }
+    section.hidden = true;
+    // Wait for the caller to attach its panel before considering it detached.
+    DB.loadAssetProfile(viewClient, source, row.id).then(function (snapshot) {
+      if (!active() || !snapshot.enabled) return;
+      section.hidden = false;
+      draw(snapshot.profile);
+    }).catch(function () {
+      if (active()) { section.hidden = false; section.textContent = t("profile.unavailable"); }
+    });
+  }
+
   window.RigEdit = {
+    mountAssetProfile: mountAssetProfile,
     configure: function (authClient, role) {
       mountVersion++;
       closeForm();

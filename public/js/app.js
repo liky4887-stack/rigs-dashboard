@@ -449,7 +449,17 @@
     else if (current === "type") p = panelGroupList("type", t("tree.type"), "type.");
     else p = panelTable(current, leafTitle(current), current === "offrig" ? t("p.count.people") : t("p.count.rows"));
     host.appendChild(p);
-    if (window.RigEdit) window.RigEdit.decorate(host, current);
+    if (window.RigEdit) {
+      window.RigEdit.decorate(host, current);
+      if (key[0] === "eq") {
+        var legacyAsset = M.equipmentFor(DATA, current);
+        if (legacyAsset) window.RigEdit.mountAssetProfile(p, "equipment", legacyAsset, legacyAsset.rig);
+      } else if (key[0] === "eqitem") {
+        var asset = DATA.equipItems[+key[1]];
+        var group = asset && DATA.equipGroups.find(function (g) { return g.id === asset.grp; });
+        if (group) window.RigEdit.mountAssetProfile(p, "equip_items", asset, group.rig);
+      }
+    }
   }
 
   function renderChrome() {
