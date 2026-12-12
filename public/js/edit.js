@@ -317,7 +317,7 @@
       fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
       if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
       if (source === "equip_items" && row.grp) mountSpecifications(section, row, viewClient, active);
-      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); }
+      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); mountTechnicalLibrary(section, profile.id, viewClient, active); }
       if (!isEditor) return;
       var edit = el("button", "chip gold-action", t("profile.edit")); edit.type = "button";
       edit.addEventListener("click", function () {
@@ -378,6 +378,7 @@
       if(Array.isArray(f.type)) f.type.forEach(function (o) {var op=el("option","",o[1]);op.value=o[0];input.appendChild(op);});
       else { input.type=f.type||"text"; if(input.type==="number")input.step="any"; }
       if(f.value!=null)input.value=f.value;
+      if(f.type==="file")input.accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png";
       if(f.max)input.maxLength=f.max;
       var label=el("label","edlabel",f.label);label.htmlFor=input.id;
       inputs[f.key]=input;form.append(label,input);
@@ -388,13 +389,111 @@
     cancel.addEventListener("click",closeForm);
     save.addEventListener("click",function(){
       if (!active()){closeForm();return;}
-      var vals={};fields.forEach(function(f){vals[f.key]=inputs[f.key].value.trim();});
+      var vals={};fields.forEach(function(f){vals[f.key]=f.type==="file"?inputs[f.key].files[0]:inputs[f.key].value.trim();});
       if (fields.some(function(f){return f.required&&!vals[f.key];})){status.textContent=t("edit.missing");return;}
       save.disabled=cancel.disabled=true;
       Promise.resolve().then(function(){return action(vals);}).then(function(){if(active()){closeForm();done();}})
-        .catch(function(e){if(active()){save.disabled=cancel.disabled=false;status.textContent=t(e.code==="40001"?"profile.stale":"edit.error");}});
+        .catch(function(e){if(active()){save.disabled=cancel.disabled=false;status.textContent=t(e.code==="40001"?"profile.stale":e.code==="FILE_INVALID"?"library.invalid":e.code==="FILE_STAGE_ONLY"?"library.uploadFailed":"edit.error");}});
     });
     document.getElementById("dashboard-page").appendChild(form);openForm=form;inputs[fields[0].key].focus();
+  }
+
+  var DOC_MIME={pdf:"application/pdf", doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xls:"application/vnd.ms-excel",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg"};
+  var DOC_BUCKET="rigs-technical-originals";
+  async function fingerprintOriginal(file) {
+    var ext=file&&file.name.toLowerCase().split(".").pop();
+    if(!file||!DOC_MIME[ext]||file.size<1||file.size>52428800)throw Object.assign(Error(),{code:"FILE_INVALID"});
+    var bytes=new Uint8Array(await file.arrayBuffer());
+    var header=ext==="pdf"?[37,80,68,70,45]:ext==="png"?[137,80,78,71,13,10,26,10]:ext==="jpg"||ext==="jpeg"?[255,216,255]:ext==="doc"||ext==="xls"?[208,207,17,224,161,177,26,225]:[80,75,3,4];
+    if(!header.every(function(x,i){return bytes[i]===x;}))throw Object.assign(Error(),{code:"FILE_INVALID"});
+    // File prefix checks are only screening. A staged original still needs an
+    // independent scanner/content verification, not an assertion by the uploader.
+    var sha=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+    return {mime:DOC_MIME[ext],sha:Array.from(sha,function(x){return x.toString(16).padStart(2,"0");}).join("")};
+  }
+  function mountTechnicalLibrary(parent,profile,viewClient,active) {
+    var panel=el("section","asset-profile library-profile");parent.appendChild(panel);
+    function current(){return active()&&panel.isConnected;}
+    function refresh(){
+      DB.optionalData(viewClient.from("technical_document_assets").select("technical_documents(*,technical_document_versions(*))").eq("profile_id",profile))
+        .then(function(rows){
+          if(!current()||!rows)return;
+          var docs=rows.map(function(r){return r.technical_documents;}).filter(function(d){return d&&d.archived_at==null;});
+          panel.replaceChildren(el("h3","",t("library.title")));
+          var filter=el("input","edin");filter.type="search";filter.placeholder=t("library.search");filter.setAttribute("aria-label",filter.placeholder);
+          var lists=el("div");panel.append(filter,lists);
+          var categories=["maintenance","parts","operation"];
+          function show() {
+            lists.replaceChildren();
+            var needle=filter.value.trim().toLocaleLowerCase();
+            categories.forEach(function(cat){
+              var box=el("section","asset-profile library-category");box.appendChild(el("h3","",t("library."+cat)));
+              var subset=docs.filter(function(d){return d.category===cat&&[d.title,d.document_number,d.manufacturer,d.model,d.language].filter(Boolean).join(" ").toLocaleLowerCase().includes(needle);});
+              if(!subset.length)box.appendChild(el("p","meta",t("library.empty")));
+              subset.forEach(function(doc){
+                var block=el("article","card library-document");block.appendChild(el("h3","",doc.title));
+                var meta=[doc.document_number,doc.manufacturer,doc.model,doc.language].filter(Boolean).join(" · ");
+                if(meta)block.appendChild(el("bdi","meta",meta));
+                if(doc.notes)block.appendChild(el("p","meta",doc.notes));
+                var versions=(doc.technical_document_versions||[]).slice().sort(function(a,b){return String(b.created_at).localeCompare(String(a.created_at));});
+                versions.forEach(function(v){
+                  var line=el("div","row");line.appendChild(el("bdi","",[v.original_name,v.revision,v.issue_date,t("library.state."+v.state)].filter(Boolean).join(" · ")));
+                  if(v.state==="current"||v.state==="superseded"){
+                    var download=el("button","chip",t("library.download"));download.type="button";
+                    download.addEventListener("click",async function(){
+                      download.disabled=true;
+                      try {
+                        var res=await viewClient.storage.from(DOC_BUCKET).download(v.object_key);
+                        if(res.error)throw res.error;
+                        if(!current())return;
+                        var url=URL.createObjectURL(new Blob([res.data],{type:"application/octet-stream"}));
+                        var a=el("a");a.href=url;a.download=v.original_name;a.rel="noopener";a.click();setTimeout(function(){URL.revokeObjectURL(url);},60000);
+                      } catch(_) { if(current())line.appendChild(el("span","edmsg",t("library.downloadFailed"))); }
+                      finally {download.disabled=false;}
+                    });
+                    line.appendChild(download);
+                  }
+                  block.appendChild(line);
+                });
+                if(isEditor){
+                  var newV=el("button","chip",t("library.newVersion"));newV.type="button";newV.addEventListener("click",function(){openUpload(cat,doc);});
+                  var arc=el("button","chip danger",t("edit.archive"));arc.type="button";arc.addEventListener("click",function(){
+                    featureForm("edit.archive",[{key:"reason",label:t("edit.archiveReasonLabel"),required:true,max:2000}],function(v){return DB.equipmentRpc(viewClient,"archive_technical_document",{p_document:doc.id,p_reason:v.reason});},current,refresh);
+                  });block.append(newV,arc);
+                }
+                box.appendChild(block);
+              });
+              if(isEditor){var add=el("button","chip gold-action",t("library.add"));add.type="button";add.addEventListener("click",function(){openUpload(cat,null);});box.appendChild(add);}
+              lists.appendChild(box);
+            });
+          }
+          filter.addEventListener("input",show);show();
+        }).catch(function(){if(current())panel.textContent=t("library.unavailable");});
+    }
+    function openUpload(cat,doc){
+      var fields=[{key:"file",label:t("library.file"),required:true,type:"file"},
+        {key:"revision",label:t("f.rev"),max:100},{key:"date",label:t("library.issueDate"),type:"date"},
+        {key:"reason",label:t("library.reason"),required:true,max:2000}];
+      if(!doc)fields.unshift({key:"title",label:t("f.title"),required:true,max:250},{key:"number",label:t("library.number"),max:250},
+        {key:"manufacturer",label:t("f.manufacturer"),max:250},{key:"model",label:t("f.model"),max:250},
+        {key:"language",label:t("library.language"),max:100},{key:"notes",label:t("profile.notes"),max:2000});
+      featureForm(doc?"library.newVersion":"library.add",fields,async function(v){
+        var staged=null;
+        var check=await fingerprintOriginal(v.file);
+        if(!current())throw Error();
+        staged=await DB.equipmentRpc(viewClient,"stage_technical_document",{p_profile:profile,p_document:doc&&doc.id,
+          p_category:cat,p_title:v.title||null,p_doc_number:v.number||null,p_manufacturer:v.manufacturer||null,p_model:v.model||null,
+          p_language:v.language||null,p_notes:v.notes||null,p_revision:v.revision||null,p_issue_date:v.date||null,
+          p_reason:v.reason,p_original_name:v.file.name,p_mime:check.mime,p_bytes:v.file.size,p_sha:check.sha});
+        if(Array.isArray(staged))staged=staged[0];
+        try {
+          if(!current()||!staged||!staged.object_key)throw Error();
+          var result=await viewClient.storage.from(DOC_BUCKET).upload(staged.object_key,v.file,{contentType:check.mime,upsert:false});
+          if(result.error)throw result.error;
+        } catch(_) { throw Object.assign(Error(),{code:"FILE_STAGE_ONLY"}); }
+      },current,refresh);
+    }
+    refresh();
   }
 
   function mountComponents(parent, profileId, rig, viewClient, active) {

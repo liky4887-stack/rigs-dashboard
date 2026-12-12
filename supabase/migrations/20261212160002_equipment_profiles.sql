@@ -1,4 +1,4 @@
--- Requires 20261212_asset_archive.sql first. Additive: no automatic merges,
+-- Requires 20261212160001_asset_archive.sql first. Additive: no automatic merges,
 -- backfills, asset matching, move, rename or rewrite of either source table.
 begin;
 create table if not exists public.asset_profiles (

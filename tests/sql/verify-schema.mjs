@@ -324,7 +324,7 @@ const afterEquip = await db.query(`select id, name, hours from public.equip_item
 check("migration re-run preserves existing rows and audit history, even after renaming default category", JSON.stringify(beforeEquip.rows) === JSON.stringify(afterEquip.rows) && JSON.stringify(beforeBase) === JSON.stringify(await snapshot()) && JSON.stringify(await equipCounts()) === '{"groups":13,"items":1}');
 
 // Production data is never used. Check the additive archive migration on a populated fixture.
-const archiveMigration = readFileSync("supabase/migrations/20261212_asset_archive.sql", "utf8");
+const archiveMigration = readFileSync("supabase/migrations/20261212160001_asset_archive.sql", "utf8");
 await db.exec(archiveMigration);
 await db.exec(archiveMigration);
 check("existing equipment and existing references survive archive migration", JSON.stringify(beforeBase) === JSON.stringify(await snapshot()) && JSON.stringify(beforeEquip.rows) === JSON.stringify((await db.query(`select id,name,hours from public.equip_items order by id`)).rows));
@@ -351,7 +351,7 @@ check("archive records exactly one server-derived actor and reason", JSON.string
 await db.exec(archiveMigration);
 check("archive migration rerun preserves archive and audit", (await db.query(`select id from public.equip_items where id=$1 and archived_at is not null`,[fixtureId])).rows.length === 1 && (await db.query(`select actor from public.change_log where record_id=$1 and action='archive'`,[fixtureId])).rows.length === 1);
 
-const profilesMigration = readFileSync("supabase/migrations/20261212_equipment_profiles.sql", "utf8");
+const profilesMigration = readFileSync("supabase/migrations/20261212160002_equipment_profiles.sql", "utf8");
 await db.exec(profilesMigration);
 const groupForProfile = (await db.query(`select id from public.equip_groups where rig='RD-1' limit 1`)).rows[0].id;
 await asRole("authenticated", EDITOR);
@@ -378,7 +378,7 @@ check("profile records one audit row for each real change",JSON.stringify(profil
 await db.exec(profilesMigration);
 check("reapplying profile migration preserves exact persisted profile",(await db.query(`select version from public.asset_profiles where id=$1`,[profileFirst.id])).rows[0].version===2);
 
-const meterMigration = readFileSync("supabase/migrations/20261212_meter_readings.sql", "utf8");
+const meterMigration = readFileSync("supabase/migrations/20261212160003_meter_readings.sql", "utf8");
 await db.exec(meterMigration);
 const profileMeter=(when,hours,source,replaced,notes)=>db.query(`select * from public.record_operating_meter($1,$2,$3,$4,$5,$6)`,[profileFirst.id,when,hours,source,replaced,notes]);
 await asRole("authenticated", READER);
@@ -397,7 +397,7 @@ await reset();
 await db.exec(meterMigration);
 check('meter migration rerun retains both readings',Number((await db.query(`select count(*) as n from public.operating_meter_readings`)).rows[0].n)===2);
 
-const relationMigration = readFileSync("supabase/migrations/20261212_asset_relationships.sql", "utf8");
+const relationMigration = readFileSync("supabase/migrations/20261212160004_asset_relationships.sql", "utf8");
 await db.exec(relationMigration);
 const newFixtureProfile=async(rig)=>{
   const group=(await db.query(`select id from public.equip_groups where rig=$1 limit 1`,[rig])).rows[0].id;
@@ -424,7 +424,7 @@ await reset();
 await db.exec(relationMigration);
 check('component migration rerun retains links',Number((await db.query(`select count(*) as n from public.equipment_components`)).rows[0].n)===2);
 
-const specMigration = readFileSync("supabase/migrations/20261212_specialized_specifications.sql", "utf8");
+const specMigration = readFileSync("supabase/migrations/20261212160005_specialized_specifications.sql", "utf8");
 await db.exec(specMigration);
 await asRole("authenticated", EDITOR);
 const definition=(await db.query(`select * from public.add_equipment_spec_definition($1,'rated_speed','السرعة الاسمية','Rated speed','number','RPM')`,[groupForProfile])).rows[0];
@@ -459,5 +459,57 @@ for (const q of backupQueries) {
  check('isolated backup restore compares '+q.split('from ')[1].split(' ')[0], JSON.stringify((await db.query(q)).rows)===JSON.stringify((await restored.query(q)).rows));
 }
 await restored.close();
+
+// Fixture: substitute only Supabase Storage catalog, not object transport/scanner.
+await db.exec(`create schema storage;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(bucket_id text,name text,metadata jsonb,primary key(bucket_id,name));
+ alter table storage.objects enable row level security;
+ grant usage on schema storage to anon,authenticated;
+ grant select,insert,update,delete on storage.objects to anon,authenticated;
+ create policy broad_fixture_access on storage.objects for all to anon,authenticated using(true) with check(true);`);
+const docsMigration=readFileSync('supabase/migrations/20261212160006_document_library.sql','utf8');
+await db.exec(docsMigration);
+await db.exec(`insert into public.rig_viewers(user_id,email) values ('${'22222222-2222-2222-2222-222222222222'}','viewer@example.com') on conflict do nothing; insert into public.rig_document_verifiers values ('${READER.sub}'),('${EDITOR.sub}')`);
+const goodDigest='a'.repeat(64);
+const stageDoc=(asset,doc,cat,name,type,revision='V1')=>db.query(`select * from public.stage_technical_document($1,$2,$3,'Fixture technical reference','T-01',null,null,'en',null,$4,null,'Isolated filing',$5,$6,5,$7)`,[asset,doc,cat,revision,name,type,goodDigest]);
+await asRole('authenticated',EDITOR);
+await rejectProfile('file extension cannot contradict its approved MIME','22023',()=>stageDoc(profileFirst.id,null,'maintenance','fixture.exe','application/pdf'));
+const original=(await stageDoc(profileFirst.id,null,'maintenance','fixture.pdf','application/pdf')).rows[0];
+await rejectProfile('a document cannot be revised from an unlinked asset','22023',()=>stageDoc(fixtureOtherRig,original.document_id,'maintenance','fixture.pdf','application/pdf'));
+await db.query(`insert into storage.objects values ('rigs-technical-originals',$1,'{"mimetype":"application/pdf","size":5}')`,[original.object_key]);
+await rejectProfile('uploader cannot self-verify a staged technical original','42501',()=>db.query(`select public.verify_technical_document($1,$2,5,'Fixture checked')`,[original.id,goodDigest]));
+check('original object cannot be updated or deleted through API even with broad other policy', (await db.query(`with upd as (update storage.objects set metadata='{}' returning 1), del as(delete from storage.objects returning 1) select (select count(*)::int from upd)+(select count(*)::int from del) as n`)).rows[0].n===0);
+await reset();
+await asRole('authenticated',{sub:'22222222-2222-2222-2222-222222222222',email:'viewer@example.com'});
+check('viewer does not see staged object', (await db.query(`select count(*)::int n from storage.objects`)).rows[0].n===0);
+await reset();
+await asRole('authenticated',READER);
+check('independent verifier can read staged original for scan',(await db.query(`select count(*)::int n from storage.objects`)).rows[0].n===1);
+await rejectProfile('verification fails on wrong object digest','22023',()=>db.query(`select public.verify_technical_document($1,$2,5,'Fixture checked')`,[original.id,'b'.repeat(64)]));
+await db.query(`select public.verify_technical_document($1,$2,5,'Fixture checked independently')`,[original.id,goodDigest]);
+check('viewer can read current original after independent check', (await db.query(`select count(*)::int n from storage.objects`)).rows[0].n===1);
+await reset();
+await asRole('anon',null);
+check('anonymous reads no original even with broad policy', (await db.query(`select count(*)::int n from storage.objects`)).rows[0].n===0);
+await reset();
+await asRole('authenticated',EDITOR);
+await db.query(`select public.link_technical_document($1,$2,$3,'Fixture inspected same model')`,[original.document_id,profileFirst.id,fixtureComponent]);
+const revision=(await stageDoc(fixtureComponent,original.document_id,'maintenance','fixture.pdf','application/pdf','V2')).rows[0];
+await db.query(`insert into storage.objects values ('rigs-technical-originals',$1,'{"mimetype":"application/pdf","size":5}')`,[revision.object_key]);
+await reset();
+await asRole('authenticated',READER);
+await db.query(`select public.verify_technical_document($1,$2,5,'Fixture revised original checked')`,[revision.id,goodDigest]);
+const vers=(await db.query(`select revision,state from public.technical_document_versions order by revision`)).rows;
+check('revisions retain old object and promote exactly one version',JSON.stringify(vers)===JSON.stringify([{revision:'V1',state:'superseded'},{revision:'V2',state:'current'}]) && (await db.query(`select count(*)::int n from storage.objects`)).rows[0].n===2);
+await reset();
+await asRole('authenticated',EDITOR);
+await db.query(`select public.archive_technical_document($1,'Fixture archive')`,[original.document_id]);
+await reset();
+await asRole('authenticated',READER);
+check('archived documents and both originals hidden from regular viewers',(await db.query(`select count(*)::int n from storage.objects`)).rows[0].n===0);
+await reset();
+await db.exec(docsMigration);
+check('library migration re-run retains both original object rows',(await db.query(`select count(*)::int n from storage.objects`)).rows[0].n===2);
 
 console.log(results.join("\n"));

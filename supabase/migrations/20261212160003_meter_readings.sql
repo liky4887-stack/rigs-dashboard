@@ -1,4 +1,4 @@
--- Depends on 20261212_equipment_profiles.sql. No legacy hour is reinterpreted
+-- Depends on 20261212160002_equipment_profiles.sql. No legacy hour is reinterpreted
 -- as a dated reading. Histories start only when an editor records a source.
 begin;
 create table if not exists public.operating_meter_readings (
