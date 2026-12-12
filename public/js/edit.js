@@ -1432,6 +1432,17 @@
           card.append(el("h3","",r.original_name),el("bdi","meta",r.archive_name+" · "+r.original_path),el("p","meta",t("import.state."+r.state)));
           if(r.hold_reason)card.appendChild(el("bdi","meta",r.hold_reason));
           if(r.classification) card.appendChild(el("p","meta",t("import.kind."+r.classification)+" · "+(r.reason||"")));
+          if(r.original_version_id){
+            card.append(el("p","meta",t("import.pinned")),el("bdi","meta",r.original_version_id));
+          }else if(r.state==="reviewed"){
+            var pin=el("button","chip gold-action",t("import.pinOriginal"));pin.type="button";card.appendChild(pin);
+            pin.addEventListener("click",function(){
+              featureForm("import.pinOriginal",[{key:"version",label:t("import.versionId"),required:true,max:36},
+                {key:"reason",label:t("import.evidence"),required:true,max:2000}],function(v){
+                return DB.equipmentRpc(currentClient,"link_reviewed_import_original",{p_member:r.id,p_version:v.version.trim(),p_reason:v.reason});
+              },active,refresh);
+            });
+          }
           if(r.state==="needs_review"){
             var check=el("button","chip gold-action",t("import.review"));check.type="button";card.appendChild(check);
             check.addEventListener("click",function(){
