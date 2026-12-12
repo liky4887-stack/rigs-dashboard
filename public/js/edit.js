@@ -574,6 +574,35 @@
     refresh();
   }
 
+  function printableMaintenanceRecord(record, approvals, dir) {
+    // Construct a local print view with DOM text nodes only. No attachments or
+    // application credentials leave the dashboard, and no unsafe HTML is parsed.
+    var view=window.open("about:blank","_blank");
+    if(!view)return false;
+    view.opener=null;
+    var doc=view.document;doc.documentElement.lang=lang();doc.documentElement.dir=dir;
+    doc.title=t("pm.history");
+    var style=doc.createElement("style");
+    style.textContent="body{max-width:760px;margin:28px auto;padding:0 16px;color:#1f2328;background:white;font:14px/1.5 system-ui,sans-serif}h1,h2{line-height:1.2}dl{display:grid;grid-template-columns:minmax(130px,1fr) 2fr;gap:6px 16px}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere}li{margin-block:.45rem;overflow-wrap:anywhere}button{padding:.5rem 1rem}@page{margin:15mm}@media print{button{display:none}body{margin:0;padding:0}}";
+    doc.head.appendChild(style);
+    function make(parent,tag,value){var node=doc.createElement(tag);if(value!=null)node.textContent=String(value);parent.appendChild(node);return node;}
+    function prop(list,label,value){if(value!=null&&value!==""){make(list,"dt",label);make(list,"dd",value).dir="auto";}}
+    function list(title,values){if(!values.length)return;make(doc.body,"h2",title);var ul=make(doc.body,"ul");values.forEach(function(parts){var li=make(ul,"li");parts.filter(function(x){return x!=null&&x!=="";}).forEach(function(value){make(li,"bdi",value);li.append(" · ");});if(li.lastChild)li.lastChild.remove();});}
+    var w=record.frozen_order,a=record.frozen_template;
+    make(doc.body,"h1",t("pm.history"));make(doc.body,"h2",a.title);
+    var meta=make(doc.body,"dl");
+    prop(meta,t("pm.workRef"),w.work_reference||w.id);prop(meta,t("import.profile"),record.profile_id);prop(meta,t("pm.code"),a.template_code+" / "+a.revision);
+    prop(meta,t("pm.reference"),a.approved_reference);prop(meta,t("pm.performed"),new Date(w.performed_at).toLocaleString(lang()));prop(meta,t("pm.meterHours"),w.hours);
+    prop(meta,t("pm.findings"),w.findings);prop(meta,t("pm.repair"),w.repair);prop(meta,t("pm.parts"),w.parts);prop(meta,t("pm.downtime"),w.downtime_minutes);
+    prop(meta,t("pm.approve"),[new Date(record.closed_at).toLocaleString(lang()),record.closed_by_label||record.closed_by].join(" · "));
+    prop(meta,t("pm.supersedes"),record.supersedes_record_id);prop(meta,t("pm.correction"),w.correction_reason);
+    list(t("pm.checklist"),a.source_definition.map(function(q){var f=w.answers[q.id]||{};return [q.section,q.label,f.status?t("pm.status."+f.status):null,f.reading,f.unit,f.note];}));
+    list(t("pm.approvalTrail"),approvals.slice().sort(function(a,b){return a.observed_revision-b.observed_revision;}).map(function(f){return [t("pm."+f.action),new Date(f.signed_at).toLocaleString(lang()),f.actor_label||f.actor_id,f.note];}));
+    list(t("pm.attachment"),(record.frozen_attachments||[]).map(function(x){return [x.original_name,x.kind?t("pm."+x.kind):null,x.note,x.sha256];}));
+    var button=make(doc.body,"button",t("pm.print"));button.type="button";button.addEventListener("click",function(){view.print();});
+    return true;
+  }
+
   function mountPreventiveMaintenance(parent, profile, viewClient, active, subview) {
     var panel=el("section","asset-profile pm-profile");parent.appendChild(panel);
     function current(){return active()&&panel.isConnected;}
@@ -663,6 +692,10 @@
           if(record.supersedes_record_id)h.appendChild(el("p","meta",label("supersedes")+" · "+record.supersedes_record_id));
           (record.frozen_attachments||[]).forEach(function(f){h.appendChild(el("p","meta",[label(f.kind),f.original_name,f.note].filter(Boolean).join(" · ")));});
           var corrected=data[0].some(function(tmp){return (tmp.pm_work_orders||[]).some(function(order){return order.corrects_record_id===record.id;});});
+          add(h,"pm.print",function(){
+            var full=data[0].flatMap(function(tmp){return tmp.pm_work_orders||[];}).find(function(x){return x.id===record.work_order_id;});
+            if(!printableMaintenanceRecord(record,full&&full.pm_approvals||[],lang()==="ar"?"rtl":"ltr"))h.appendChild(el("p","edmsg",label("printBlocked")));
+          });
           if (isEditor && !corrected && Object.prototype.hasOwnProperty.call(record,"supersedes_record_id")) {
             add(h,"pm.correction",function(){
               featureForm("pm.correction",[field("notes","text",true)],function(x){return rpc("start_pm_history_correction",{p_record:record.id,p_reason:x.notes});},current,refresh);
