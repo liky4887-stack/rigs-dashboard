@@ -397,4 +397,67 @@ await reset();
 await db.exec(meterMigration);
 check('meter migration rerun retains both readings',Number((await db.query(`select count(*) as n from public.operating_meter_readings`)).rows[0].n)===2);
 
+const relationMigration = readFileSync("supabase/migrations/20261212_asset_relationships.sql", "utf8");
+await db.exec(relationMigration);
+const newFixtureProfile=async(rig)=>{
+  const group=(await db.query(`select id from public.equip_groups where rig=$1 limit 1`,[rig])).rows[0].id;
+  const asset=(await db.query(`select public.save_record('equip_items',$1) result`,[JSON.stringify({grp:group,name:"Component fixture"})])).rows[0].result.id;
+  return (await profileEditorSave('equip_items',asset,0,{notes:'same fixture'}) ).rows[0].id;
+};
+await asRole("authenticated", EDITOR);
+const fixtureComponent=await newFixtureProfile('RD-1');
+const fixtureNestedComponent=await newFixtureProfile('RD-1');
+const fixtureOtherRig=await newFixtureProfile('RD-2');
+const link=(parent,child)=>db.query(`select public.link_equipment_component($1,$2,'fixture linkage')`,[parent,child]);
+await link(profileFirst.id,fixtureComponent);
+await link(profileFirst.id,fixtureComponent);
+await link(fixtureComponent,fixtureNestedComponent);
+await rejectProfile('component nesting rejects cycles','22023',()=>link(fixtureNestedComponent,profileFirst.id));
+await rejectProfile('component nesting rejects cross-rig attachment','22023',()=>link(profileFirst.id,fixtureOtherRig));
+await rejectProfile('component link cannot silently move a child','55000',()=>link(profileFirst.id,fixtureNestedComponent));
+const links=(await db.query(`select parent_id,component_id from public.equipment_components`)).rows;
+check('component nesting is multi-level, retains stable IDs, retry creates no duplicate',links.length===2 && links.some(x=>x.parent_id===profileFirst.id&&x.component_id===fixtureComponent) && links.some(x=>x.parent_id===fixtureComponent&&x.component_id===fixtureNestedComponent));
+await reset();
+await asRole("authenticated", READER);
+await rejectProfile('viewer cannot link components','42501',()=>link(profileFirst.id,fixtureNestedComponent));
+await reset();
+await db.exec(relationMigration);
+check('component migration rerun retains links',Number((await db.query(`select count(*) as n from public.equipment_components`)).rows[0].n)===2);
+
+const specMigration = readFileSync("supabase/migrations/20261212_specialized_specifications.sql", "utf8");
+await db.exec(specMigration);
+await asRole("authenticated", EDITOR);
+const definition=(await db.query(`select * from public.add_equipment_spec_definition($1,'rated_speed','السرعة الاسمية','Rated speed','number','RPM')`,[groupForProfile])).rows[0];
+const saveSpec=(item,v,value,source)=>db.query(`select * from public.save_equipment_spec_value($1,$2,$3,$4,$5)`,[item,definition.id,v,JSON.stringify(value),source]);
+await saveSpec(profileItem,0,123,'Synthetic approved source');
+await rejectProfile('specialized value must follow data type','22023',()=>saveSpec(profileItem,1,'123 RPM','Fixture'));
+await rejectProfile('specialized changes need the current revision','40001',()=>saveSpec(profileItem,0,141,'Fixture'));
+await rejectProfile('specialized values cannot attach to an archived item','22023',()=>saveSpec(fixtureId,0,123,'Fixture'));
+const fixtureWrongGroup=(await db.query(`select item_id from public.asset_profiles where id=$1`,[fixtureOtherRig])).rows[0].item_id;
+await rejectProfile('specialized values cannot attach to another category','22023',()=>saveSpec(fixtureWrongGroup,0,123,'Fixture'));
+await saveSpec(profileItem,1,124,'Corrected synthetic source');
+await reset();
+await asRole("authenticated", READER);
+await rejectProfile('viewer cannot save technical data','42501',()=>saveSpec(profileItem,2,125,'Fixture'));
+const specs=(await db.query(`select d.unit,v.spec_value,v.revision from public.equipment_spec_values v join public.equipment_spec_definitions d on v.definition_id=d.id`)).rows;
+check('specialized template retains unit and numeric value separately',JSON.stringify(specs)===JSON.stringify([{unit:'RPM',spec_value:124,revision:2}]));
+await reset();
+await db.exec(specMigration);
+check('specialized migration rerun retains value without seeding technical values',(await db.query(`select count(*)::int n from public.equipment_spec_values`)).rows[0].n===1);
+const backupQueries=[
+ `select id from public.rigs order by id`,
+ `select * from public.equip_items order by id`,
+ `select * from public.asset_profiles order by id`,
+ `select * from public.operating_meter_readings order by id`,
+ `select * from public.equipment_components order by component_id`,
+ `select * from public.equipment_spec_values order by item_id,definition_id`,
+ `select * from public.change_log order by id`
+];
+const backup=await db.dumpDataDir('gzip');
+const restored=new PGlite({loadDataDir:backup});
+for (const q of backupQueries) {
+ check('isolated backup restore compares '+q.split('from ')[1].split(' ')[0], JSON.stringify((await db.query(q)).rows)===JSON.stringify((await restored.query(q)).rows));
+}
+await restored.close();
+
 console.log(results.join("\n"));

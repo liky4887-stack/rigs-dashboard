@@ -169,6 +169,43 @@
     });
   }
 
+  function optionalData(query) {
+    return query.then(function (r) {
+      if (r.error && ["42P01", "PGRST205"].includes(r.error.code)) return null;
+      if (r.error) throw r.error;
+      return r.data || [];
+    });
+  }
+  function specsFor(client, itemId, groupId) {
+    return Promise.all([
+      optionalData(client.from("equipment_spec_definitions").select("*").order("field_key").eq("category_id",groupId)),
+      optionalData(client.from("equipment_spec_values").select("*").eq("item_id",itemId))
+    ]).then(function (r) {return r[0] && r[1] ? {defs:r[0],values:r[1]} : null;});
+  }
+  function equipmentRpc(client, name, args) {
+    return client.rpc(name,args).then(function(r){if(r.error) throw r.error;return r.data;});
+  }
+
+  function componentContext(client, ownId, choices) {
+    function query(direction) {
+      return optionalData(client.from("equipment_components").select("parent_id,component_id").eq(direction,ownId));
+    }
+    function lookup(field, keys) {
+      if (!keys.length) return Promise.resolve([]);
+      // Small chunks keep URLs within limits and do not silently truncate matches.
+      var batches=[];
+      for(var i=0;i<keys.length;i+=50) batches.push(keys.slice(i,i+50));
+      return batches.reduce(function(pr,batch){return pr.then(function(rows){
+        return optionalData(client.from("asset_profiles").select("id,equipment_id,item_id").in(field,batch)).then(function(r){return rows.concat(r||[]);});
+      });},Promise.resolve([]));
+    }
+    return Promise.all([query("parent_id"),query("component_id")]).then(function(links){
+      if(!links[0]||!links[1])return null;
+      return Promise.all([lookup("equipment_id",choices.legacy.map(function(x){return x.id;})),lookup("item_id",choices.items.map(function(x){return x.id;}))])
+        .then(function(p){return {links:links[0].concat(links[1]),profiles:p[0].concat(p[1])};});
+    });
+  }
+
   function stripKeys(row) {
     var out = {};
     Object.keys(row).forEach(function (k) {
@@ -178,5 +215,5 @@
     return out;
   }
 
-  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow, archiveEquipmentItem: archiveEquipmentItem, loadAssetProfile: loadAssetProfile, saveAssetProfile: saveAssetProfile, loadMeterReadings: loadMeterReadings, appendMeterReading: appendMeterReading };
+  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow, archiveEquipmentItem: archiveEquipmentItem, loadAssetProfile: loadAssetProfile, saveAssetProfile: saveAssetProfile, loadMeterReadings: loadMeterReadings, appendMeterReading: appendMeterReading, specsFor: specsFor, equipmentRpc: equipmentRpc, optionalData: optionalData, componentContext: componentContext };
 });

@@ -316,7 +316,8 @@
       val("f.rig", rig);
       fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
       if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
-      if (profile) mountMeterReadings(section, profile.id, viewClient, active);
+      if (source === "equip_items" && row.grp) mountSpecifications(section, row, viewClient, active);
+      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); }
       if (!isEditor) return;
       var edit = el("button", "chip gold-action", t("profile.edit")); edit.type = "button";
       edit.addEventListener("click", function () {
@@ -365,6 +366,110 @@
     }).catch(function () {
       if (active()) { section.hidden = false; section.textContent = t("profile.unavailable"); }
     });
+  }
+
+  function featureForm(title, fields, action, active, done) {
+    closeForm();
+    var form=el("div","edform");form.appendChild(el("h3","",t(title)));
+    var inputs={};
+    fields.forEach(function (f) {
+      var input=el(Array.isArray(f.type)?"select":"input","edin");
+      input.id="feature-"+f.key; input.dir="auto";
+      if(Array.isArray(f.type)) f.type.forEach(function (o) {var op=el("option","",o[1]);op.value=o[0];input.appendChild(op);});
+      else { input.type=f.type||"text"; if(input.type==="number")input.step="any"; }
+      if(f.value!=null)input.value=f.value;
+      if(f.max)input.maxLength=f.max;
+      var label=el("label","edlabel",f.label);label.htmlFor=input.id;
+      inputs[f.key]=input;form.append(label,input);
+    });
+    var status=el("div","edmsg");status.setAttribute("role","status");
+    var bar=el("div","edrow"), save=el("button","chip on",t("edit.save")), cancel=el("button","chip",t("edit.cancel"));
+    save.type=cancel.type="button";bar.append(save,cancel);form.append(bar,status);
+    cancel.addEventListener("click",closeForm);
+    save.addEventListener("click",function(){
+      if (!active()){closeForm();return;}
+      var vals={};fields.forEach(function(f){vals[f.key]=inputs[f.key].value.trim();});
+      if (fields.some(function(f){return f.required&&!vals[f.key];})){status.textContent=t("edit.missing");return;}
+      save.disabled=cancel.disabled=true;
+      Promise.resolve().then(function(){return action(vals);}).then(function(){if(active()){closeForm();done();}})
+        .catch(function(e){if(active()){save.disabled=cancel.disabled=false;status.textContent=t(e.code==="40001"?"profile.stale":"edit.error");}});
+    });
+    document.getElementById("dashboard-page").appendChild(form);openForm=form;inputs[fields[0].key].focus();
+  }
+
+  function mountComponents(parent, profileId, rig, viewClient, active) {
+    var panel=el("section","asset-profile components-profile");parent.appendChild(panel);
+    function current(){return active()&&panel.isConnected;}
+    function refresh(){
+      var data=window.RigApp.getData();
+      if(!data)return;
+      var groups=new Map(data.equipGroups.map(function(g){return [g.id,g];}));
+      var options={legacy:data.equipment.filter(function(x){return x.rig===rig;}),
+        items:data.equipItems.filter(function(x){return groups.has(x.grp)&&groups.get(x.grp).rig===rig;})};
+      DB.componentContext(viewClient,profileId,options).then(function(d){
+        if(!current()||!d)return;
+        var raw = new Map(options.legacy.map(function(x){return ["equipment:"+x.id,x];}).concat(options.items.map(function(x){return ["equip_items:"+x.id,x];})));
+        var records=new Map(d.profiles.map(function(x){return [x.id,raw.get(x.equipment_id?"equipment:"+x.equipment_id:"equip_items:"+x.item_id)];}));
+        var label=function(id){var r=records.get(id);return r ? [r.name,r.serial||r.asset_no||r.id].join(" · ") : t("p.unset");};
+        panel.replaceChildren(el("h3","",t("component.title")));
+        if(!d.links.length)panel.appendChild(el("p","meta",t("component.empty")));
+        d.links.forEach(function(x){
+          var isChild=x.parent_id===profileId, parts=el("div","row");
+          parts.append(el("span","",t(isChild?"component.child":"component.parent")),el("bdi","",label(isChild?x.component_id:x.parent_id)));panel.appendChild(parts);
+        });
+        if(!isEditor)return;
+        var linked=new Set(d.links.map(function(x){return x.component_id;}));
+        var candidates=d.profiles.filter(function(x){return x.id!==profileId&&!linked.has(x.id)&&records.get(x.id);}).map(function(x){return [x.id,label(x.id)];});
+        if(!candidates.length){panel.appendChild(el("p","meta",t("component.noChoices")));return;}
+        var add=el("button","chip gold-action",t("component.link"));add.type="button";panel.appendChild(add);
+        add.addEventListener("click",function(){
+          featureForm("component.link",[{key:"component",label:t("component.child"),type:[["",t("component.choose")]].concat(candidates),required:true},
+            {key:"reason",label:t("component.reason"),required:true,max:2000}],function(v){
+            return DB.equipmentRpc(viewClient,"link_equipment_component",{p_parent:profileId,p_component:v.component,p_reason:v.reason});
+          },current,refresh);
+        });
+      }).catch(function(){if(current())panel.textContent=t("component.unavailable");});
+    }
+    refresh();
+  }
+
+  function mountSpecifications(parent,item,viewClient,active) {
+    var panel=el("section","asset-profile specs-profile");parent.appendChild(panel);
+    function current(){return active()&&panel.isConnected;}
+    function refresh(){
+      DB.specsFor(viewClient,item.id,item.grp).then(function(data){
+        if(!current()||!data)return;
+        panel.replaceChildren(el("h3","",t("spec.title")));
+        if(!data.defs.length)panel.appendChild(el("p","meta",t("spec.empty")));
+        data.defs.forEach(function (d) {
+          var v=data.values.find(function(x){return x.definition_id===d.id;});
+          var name=(lang()==="ar"?d.label_ar:d.label_en)+(d.unit?" ("+d.unit+")":"");
+          var row=el("div","row");row.append(el("span","",name),el("bdi","",v?String(v.spec_value)+" · "+v.source_note:t("p.unset")));
+          if(isEditor){
+            var e=el("button","chip",t("edit.edit"));e.type="button";row.appendChild(e);
+            e.addEventListener("click",function(){
+              featureForm("spec.edit",[{key:"value",label:name,type:d.value_kind,value:v&&v.spec_value,required:true,max:2000},
+                {key:"source",label:t("spec.source"),value:v&&v.source_note,required:true,max:500}],function(vals){
+                return DB.equipmentRpc(viewClient,"save_equipment_spec_value",{p_item:item.id,p_definition:d.id,p_revision:v?v.revision:0,p_value:d.value_kind==="number"?Number(vals.value):vals.value,p_source:vals.source});
+              },current,refresh);
+            });
+          }
+          panel.appendChild(row);
+        });
+        if(!isEditor)return;
+        var add=el("button","chip gold-action",t("spec.add"));add.type="button";panel.appendChild(add);
+        add.addEventListener("click",function(){
+          featureForm("spec.add",[
+            {key:"key",label:t("spec.key"),required:true,max:63},
+            {key:"ar",label:t("spec.ar"),required:true,max:120},
+            {key:"en",label:t("spec.en"),required:true,max:120},
+            {key:"kind",label:t("spec.kind"),required:true,type:[["text",t("spec.text")],["number",t("spec.number")]]},
+            {key:"unit",label:t("spec.unit"),max:24}
+          ],function(v){return DB.equipmentRpc(viewClient,"add_equipment_spec_definition",{p_category:item.grp,p_key:v.key,p_ar:v.ar,p_en:v.en,p_kind:v.kind,p_unit:v.unit||null});},current,refresh);
+        });
+      }).catch(function(){if(current()) panel.textContent=t("spec.unavailable");});
+    }
+    refresh();
   }
 
   function mountMeterReadings(parent, profileId, viewClient, active) {
