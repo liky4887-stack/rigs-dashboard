@@ -210,3 +210,15 @@ test("category panels: records, rows and head come from the category's own items
   // A single item node shows that one record
   assert.deepStrictEqual(M.panelRecords(DATA, "eqitem:1:rig-0").map((x) => x.name), ["Rig Generator 2"]);
 });
+
+test('maintenance due status uses explicit approved thresholds and holds uncertain meter readings', () => {
+  const model = require('../../public/js/model.js');
+  const row={lifecycle:'scheduled',due_date:'2026-02-10',due_hours:30,due_soon_days:2,due_soon_hours:2,trigger_mode:'any'};
+  assert.strictEqual(model.pmDueStatus(row,'2026-02-08',20),'soon');
+  assert.strictEqual(model.pmDueStatus(row,'2026-02-10',null),'due');
+  assert.strictEqual(model.pmDueStatus(row,'2026-02-08',null),'unverified');
+  assert.strictEqual(model.pmDueStatus({...row,trigger_mode:'all'},'2026-02-11',null),'unverified');
+  assert.strictEqual(model.pmDueStatus({...row,trigger_mode:'all'},'2026-02-11',30),'due');
+  assert.strictEqual(model.pmDueStatus({...row,trigger_mode:'all'},'2026-02-11',31),'overdue');
+  assert.strictEqual(model.pmDueStatus({...row,lifecycle:'deferred'},'2026-02-11',31),'deferred');
+});

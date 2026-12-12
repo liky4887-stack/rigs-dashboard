@@ -317,7 +317,7 @@
       fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
       if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
       if (source === "equip_items" && row.grp) mountSpecifications(section, row, viewClient, active);
-      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); mountTechnicalLibrary(section, profile.id, viewClient, active); }
+      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); mountTechnicalLibrary(section, profile.id, viewClient, active); mountPreventiveMaintenance(section, profile.id, viewClient, active); }
       if (!isEditor) return;
       var edit = el("button", "chip gold-action", t("profile.edit")); edit.type = "button";
       edit.addEventListener("click", function () {
@@ -373,10 +373,10 @@
     var form=el("div","edform");form.appendChild(el("h3","",t(title)));
     var inputs={};
     fields.forEach(function (f) {
-      var input=el(Array.isArray(f.type)?"select":"input","edin");
+      var input=el(Array.isArray(f.type)?"select":f.type==="textarea"?"textarea":"input","edin");
       input.id="feature-"+f.key; input.dir="auto";
       if(Array.isArray(f.type)) f.type.forEach(function (o) {var op=el("option","",o[1]);op.value=o[0];input.appendChild(op);});
-      else { input.type=f.type||"text"; if(input.type==="number")input.step="any"; }
+      else if(f.type!=="textarea") { input.type=f.type||"text"; if(input.type==="number")input.step="any"; }
       if(f.value!=null)input.value=f.value;
       if(f.type==="file")input.accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png";
       if(f.max)input.maxLength=f.max;
@@ -492,6 +492,135 @@
           if(result.error)throw result.error;
         } catch(_) { throw Object.assign(Error(),{code:"FILE_STAGE_ONLY"}); }
       },current,refresh);
+    }
+    refresh();
+  }
+
+  function mountPreventiveMaintenance(parent, profile, viewClient, active) {
+    var panel=el("section","asset-profile pm-profile");parent.appendChild(panel);
+    function current(){return active()&&panel.isConnected;}
+    function label(key){return t("pm."+key);}
+    function field(key,type,required,value){return {key:key,label:label(key),type:type,required:required,value:value};}
+    function add(parent, key, handler) {var b=el("button","chip gold-action",t(key));b.type="button";b.addEventListener("click",handler);parent.appendChild(b);}
+    function rpc(fn,args){return DB.equipmentRpc(viewClient,fn,args);}
+    function optionalNumber(value) { return value===""||value==null?null:Number(value); }
+    function localValue(ts){var d=new Date(ts);if(!Number.isFinite(d.getTime()))return "";return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
+    function refresh(){
+      Promise.all([
+        DB.optionalData(viewClient.from("pm_templates").select("*,pm_schedules(*),pm_work_orders(*,pm_approvals(*))").eq("profile_id",profile)),
+        DB.optionalData(viewClient.from("maintenance_records").select("*").order("closed_at",{ascending:false}).eq("profile_id",profile)),
+        DB.loadMeterReadings(viewClient,profile),
+        viewClient.auth.getSession()
+      ]).then(async function(data){
+        if(!current()||!data[0]||!data[1])return;
+        var caps=await rpc("pm_action_capabilities",{});
+        if(!current())return;
+        var uid=data[3].data.session.user.id;
+        var now=new Date(), today=localValue(now).slice(0,10);
+        var meter=(data[2].rows||[])[0];
+        var hrs=meter&&!meter.meter_replaced?Number(meter.hours):null;
+        panel.replaceChildren(el("h3","",label("title")));
+        if(isEditor)add(panel,"pm.addTemplate",addTemplate);
+        if(!data[0].length)panel.appendChild(el("p","meta",label("empty")));
+        data[0].slice().sort(function(a,b){return String(b.created_at).localeCompare(String(a.created_at));}).forEach(function(template){
+          var box=el("article","card pm-template");
+          box.appendChild(el("h3","",template.title));
+          box.appendChild(el("bdi","meta",template.template_code+" · "+template.revision+" · "+template.approved_reference));
+          if(isEditor){
+            add(box,"pm.addDraft",function(){editOrder(template,null,null);});
+            add(box,"pm.addSchedule",function(){addSchedule(template);});
+          }
+          (template.pm_schedules||[]).forEach(function(schedule){
+            var row=el("div","row");
+            var due=window.DashModel.pmDueStatus(schedule,today,hrs);
+            row.append(el("span","",schedule.task),el("bdi","",[schedule.due_date,schedule.due_hours==null?null:schedule.due_hours+" "+t("f.hours"),label("due."+due)].filter(Boolean).join(" · ")));
+            if(isEditor&&schedule.lifecycle==="scheduled")add(row,"pm.addDraft",function(){editOrder(template,null,schedule.id);});
+            box.appendChild(row);
+          });
+          (template.pm_work_orders||[]).forEach(function(order){
+            var row=el("article","pm-order");
+            row.appendChild(el("h3","",[order.work_reference||order.id,label("state."+order.state)].join(" · ")));
+            if(order.findings)row.appendChild(el("p","meta",order.findings));
+            template.source_definition.forEach(function(item){
+              var answer=order.answers&&order.answers[item.id];if(!answer)return;
+              var result=el("div","row");result.append(el("span","",item.section+" · "+item.label),el("bdi","",[label("status."+answer.status),answer.reading,answer.unit,answer.note].filter(function(x){return x!=null&&x!=="";}).join(" · ")));row.appendChild(result);
+            });
+            (order.pm_approvals||[]).slice().sort(function(a,b){return a.observed_revision-b.observed_revision;}).forEach(function(event){
+              var log=el("div","pm-event");
+              log.append(el("span","",label(event.action)),el("bdi","",new Date(event.signed_at).toLocaleString(lang()==="ar"?"ar":"en")),el("bdi","",event.actor_label||event.actor_id));
+              if(event.note)log.appendChild(el("bdi","",event.note));
+              row.appendChild(log);
+            });
+            if(isEditor&&uid===order.submitted_by&&["draft","returned"].includes(order.state)){
+              add(row,"pm.editDraft",function(){editOrder(template,order,null);});
+              add(row,"pm.submit",function(){changeOrder(order,"submit",false);});
+            }
+            if(uid!==order.submitted_by&&order.state==="submitted"&&caps.includes("review")){
+              add(row,"pm.return",function(){changeOrder(order,"return",true);});
+              add(row,"pm.review",function(){changeOrder(order,"review",false);});
+            }
+            if(uid!==order.submitted_by&&order.state==="reviewed"&&caps.includes("approve")&&!(order.pm_approvals||[]).some(function(e){return e.action==="review"&&e.observed_revision===order.revision-1&&e.actor_id===uid;})){
+              add(row,"pm.approve",function(){changeOrder(order,"approve",false);});
+            }
+            box.appendChild(row);
+          });
+          panel.appendChild(box);
+        });
+        var history=el("section","asset-profile maintenance-history");
+        history.appendChild(el("h3","",label("history")));
+        if(!data[1].length) history.appendChild(el("p","meta",label("emptyHistory")));
+        data[1].forEach(function(record){
+          var w=record.frozen_order, a=record.frozen_template;
+          var h=el("article","card"); h.appendChild(el("h3","",[w.work_reference||w.id,a.title].join(" · ")));
+          var signed=el("div","pm-event");
+          signed.append(el("span","",label("approve")),el("bdi","",new Date(record.closed_at).toLocaleString(lang()==="ar"?"ar":"en")),el("bdi","",record.closed_by_label||record.closed_by));h.appendChild(signed);
+          [w.findings,w.repair,w.parts].filter(Boolean).forEach(function(f){h.appendChild(el("p","meta",f));});
+          history.appendChild(h);
+        });
+        panel.appendChild(history);
+      }).catch(function(){if(current())panel.textContent=label("unavailable");});
+    }
+    function addTemplate(){
+      featureForm("pm.addTemplate",[field("code","text",true),field("name","text",true),field("reference","text",true),field("original","text"),field("definition","textarea",true)],function(v){
+        // One authored checklist row per line, preserving exact approved instruction wording.
+        var def=v.definition.split(/\r?\n/).filter(function(x){return x.trim();}).map(function(line,i){
+          var p=line.split("|").map(function(x){return x.trim();});
+          var a={id:"item-"+(i+1),section:p[0],label:p[1]};if(p[2])a.unit=p[2];return a;
+        });
+        return rpc("create_pm_template",{p_profile:profile,p_code:v.code,p_title:v.name,p_reference:v.reference,p_original:v.original||null,p_definition:def});
+      },current,refresh);
+    }
+    function addSchedule(template){
+      featureForm("pm.addSchedule",[field("task","text",true),field("reference","text",true),field("lastDate","date"),field("lastHours","number"),
+        field("days","number"),field("months","number"),field("hours","number"),field("soonDays","number"),field("soonHours","number"),
+        field("mode",[["",label("choose")],["any",label("any")],["all",label("all")]],true),field("description","text"),field("notes","text")],function(v){
+        return rpc("create_pm_schedule",{p_template:template.id,p_task:v.task,p_reference:v.reference,p_last_date:v.lastDate||null,p_last_hours:optionalNumber(v.lastHours),
+          p_days:optionalNumber(v.days),p_months:optionalNumber(v.months),p_hours:optionalNumber(v.hours),p_mode:v.mode,p_soon_days:optionalNumber(v.soonDays),p_soon_hours:optionalNumber(v.soonHours),p_description:v.description||null,p_notes:v.notes||null});
+      },current,refresh);
+    }
+    function editOrder(template,order,schedule){
+      var v=order||{}, statuses=[["",label("choose")],["done",label("status.done")],["not_done",label("status.not_done")],["n_a",label("status.n_a")],["needs_repair",label("status.needs_repair")]];
+      var fields=[field("workRef","text",false,v.work_reference),field("performed","datetime-local",true,v.performed_at?localValue(v.performed_at):""),field("meterHours","number",false,v.hours),
+        field("findings","textarea",false,v.findings),field("repair","textarea",false,v.repair),field("parts","textarea",false,v.parts),field("downtime","number",false,v.downtime_minutes)];
+      template.source_definition.forEach(function(item,i){
+        var a=(v.answers||{})[item.id]||{};
+        fields.push({key:"answer-"+i,label:item.section+" · "+item.label,type:statuses,value:a.status});
+        fields.push(Object.assign(field("note-"+i,"text",false,a.note),{label:label("notes")}));
+        if(item.unit)fields.push({key:"reading-"+i,label:item.unit,type:"number",value:a.reading});
+      });
+      featureForm(order?"pm.editDraft":"pm.addDraft",fields,function(x){
+        var answers={};
+        template.source_definition.forEach(function(item,i){
+          if(!x["answer-"+i])return;
+          answers[item.id]={status:x["answer-"+i],note:x["note-"+i]||null};
+          if(item.unit&&x["reading-"+i]!=="")Object.assign(answers[item.id],{reading:optionalNumber(x["reading-"+i]),unit:item.unit});
+        });
+        return rpc("save_pm_work_order",{p_order:order?order.id:null,p_template:template.id,p_schedule:order?order.schedule_id:schedule,p_revision:order?order.revision:0,
+          p_reference:x.workRef||null,p_performed_at:new Date(x.performed).toISOString(),p_hours:optionalNumber(x.meterHours),p_answers:answers,p_findings:x.findings||null,p_repair:x.repair||null,p_parts:x.parts||null,p_downtime:optionalNumber(x.downtime)});
+      },current,refresh);
+    }
+    function changeOrder(order,action,reasonRequired){
+      featureForm("pm."+action,[field("notes","text",reasonRequired)],function(x){return rpc("transition_pm_order",{p_order:order.id,p_revision:order.revision,p_action:action,p_note:x.notes||null});},current,refresh);
     }
     refresh();
   }

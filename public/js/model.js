@@ -302,5 +302,25 @@
     return 0;
   }
 
-  return { treeFor: treeFor, equipmentFor: equipmentFor, leaves: leaves, groupBy: groupBy, panelRecords: panelRecords, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
+  function pmDueStatus(schedule, today, hours) {
+    if (schedule.lifecycle === "completed" || schedule.lifecycle === "deferred") return schedule.lifecycle;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return "unverified";
+    var states=[];
+    if(schedule.due_date){
+      var days=(Date.parse(schedule.due_date)-Date.parse(today))/86400000;
+      states.push(days<0?3:days===0?2:schedule.due_soon_days!=null&&days<=schedule.due_soon_days?1:0);
+    }
+    if(schedule.due_hours!=null){
+      var diff=hours==null?null:Number(schedule.due_hours)-hours;
+      states.push(diff===null||!Number.isFinite(diff)?null:diff<0?3:diff===0?2:schedule.due_soon_hours!=null&&diff<=schedule.due_soon_hours?1:0);
+    }
+    var known=states.filter(function(x){return x!==null;});
+    if(!known.length)return "unverified";
+    if(schedule.trigger_mode==="all"&&known.length!==states.length)return "unverified";
+    var idx=schedule.trigger_mode==="all"?Math.min.apply(null,known):Math.max.apply(null,known);
+    if(idx<2&&known.length!==states.length)return "unverified";
+    return ["scheduled","soon","due","overdue"][idx];
+  }
+
+  return { pmDueStatus: pmDueStatus, treeFor: treeFor, equipmentFor: equipmentFor, leaves: leaves, groupBy: groupBy, panelRecords: panelRecords, crewOn: crewOn, crewOff: crewOff, panelRows: panelRows, panelHead: panelHead, countFor: countFor, MANUAL_KIND: MANUAL_KIND, layout: layout, DG: DG, DG_COMPACT: DG_COMPACT };
 });

@@ -76,6 +76,14 @@ returns boolean language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.is_rig_document_verifier() from public,anon;
 grant execute on function public.is_rig_document_verifier() to authenticated;
+create or replace function public.rig_has_verified_document(p_doc uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select public.is_rig_reader() and exists(select 1 from public.technical_document_versions v where v.document_id=p_doc and v.state in ('current','superseded'))
+$$;
+revoke all on function public.rig_has_verified_document(uuid) from public,anon;
+grant execute on function public.rig_has_verified_document(uuid) to authenticated;
+drop policy if exists tech_documents_read on public.technical_documents;
+create policy tech_documents_read on public.technical_documents for select to authenticated using(public.is_rig_editor() or (archived_at is null and (public.is_rig_document_verifier() or public.rig_has_verified_document(id))));
 drop policy if exists tech_verifier_versions on public.technical_document_versions;
 create policy tech_verifier_versions on public.technical_document_versions for select to authenticated using(public.is_rig_document_verifier());
 create or replace function public.rig_can_upload_original(path text)
