@@ -619,6 +619,7 @@
             var row=el("article","pm-order");
             row.appendChild(el("h3","",[order.work_reference||order.id,label("state."+order.state)].join(" · ")));
             if(order.findings)row.appendChild(el("p","meta",order.findings));
+            if(order.correction_reason)row.appendChild(el("p","meta",label("correction")+" · "+order.correction_reason));
             template.source_definition.forEach(function(item){
               var answer=order.answers&&order.answers[item.id];if(!answer)return;
               var result=el("div","row");result.append(el("span","",item.section+" · "+item.label),el("bdi","",[label("status."+answer.status),answer.reading,answer.unit,answer.note].filter(function(x){return x!=null&&x!=="";}).join(" · ")));row.appendChild(result);
@@ -653,6 +654,13 @@
           var signed=el("div","pm-event");
           signed.append(el("span","",label("approve")),el("bdi","",new Date(record.closed_at).toLocaleString(lang()==="ar"?"ar":"en")),el("bdi","",record.closed_by_label||record.closed_by));h.appendChild(signed);
           [w.findings,w.repair,w.parts].filter(Boolean).forEach(function(f){h.appendChild(el("p","meta",f));});
+          if(record.supersedes_record_id)h.appendChild(el("p","meta",label("supersedes")+" · "+record.supersedes_record_id));
+          var corrected=data[0].some(function(tmp){return (tmp.pm_work_orders||[]).some(function(order){return order.corrects_record_id===record.id;});});
+          if (isEditor && !corrected && Object.prototype.hasOwnProperty.call(record,"supersedes_record_id")) {
+            add(h,"pm.correction",function(){
+              featureForm("pm.correction",[field("notes","text",true)],function(x){return rpc("start_pm_history_correction",{p_record:record.id,p_reason:x.notes});},current,refresh);
+            });
+          }
           history.appendChild(h);
         });
         if(!subview || ["pm","pm-history"].includes(subview)) panel.appendChild(history);

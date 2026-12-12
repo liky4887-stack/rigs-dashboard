@@ -585,4 +585,24 @@ await reset();
 await db.exec(partsMigration);
 check('parts rerun preserves exactly one catalog item',(await db.query(`select count(*)::int n from public.spare_parts_catalog`)).rows[0].n===1);
 
+const correctionMigration=readFileSync('supabase/migrations/20261212160010_pm_history_correction.sql','utf8');
+await db.exec(correctionMigration);
+await asRole('authenticated',EDITOR);
+await rejectProfile('correction requires recorded reason','22023',()=>db.query(`select public.start_pm_history_correction($1,'')`,[frozen[0].id]));
+const correction=(await db.query(`select * from public.start_pm_history_correction($1,'Fixture corrected measurement')`,[frozen[0].id])).rows[0];
+await rejectProfile('cannot branch two corrections from the same older version','55000',()=>db.query(`select public.start_pm_history_correction($1,'Fixture duplicate')`,[frozen[0].id]));
+check('correction starts in draft and does not reopen original schedule', correction.state==='draft'&&correction.corrects_record_id===frozen[0].id&&correction.schedule_id===null);
+await db.query(`select public.save_pm_work_order($1,$2,null,1,'QA-ORDER','2026-02-05',27,$3,'Fixture findings correction',null,null,0)`,[correction.id,pmTemplate.id,JSON.stringify({t1:{status:'done',reading:3,unit:'rpm'}})]);
+await db.query(`select public.transition_pm_order($1,2,'submit','Fixture')`,[correction.id]);
+await reset();await asRole('authenticated',READER);
+await db.query(`select public.transition_pm_order($1,3,'review','Fixture')`,[correction.id]);
+await reset();await asRole('authenticated',pmApprover);
+await db.query(`select public.transition_pm_order($1,4,'approve','Fixture')`,[correction.id]);
+const restoredOld=(await db.query(`select frozen_order from public.maintenance_records where id=$1`,[frozen[0].id])).rows[0];
+const second=(await db.query(`select frozen_order,supersedes_record_id from public.maintenance_records where work_order_id=$1`,[correction.id])).rows[0];
+check('approved correction retains the unchanged original and adds a separately approved version', JSON.stringify(restoredOld.frozen_order)===JSON.stringify(frozen[0].frozen_order)&&second.supersedes_record_id===frozen[0].id&&second.frozen_order.answers.t1.reading===3);
+await reset();
+await db.exec(correctionMigration);
+check('correction migration rerun keeps both maintenance records',Number((await db.query(`select count(*) as n from public.maintenance_records where profile_id=$1`,[profileFirst.id])).rows[0].n)===2);
+
 console.log(results.join("\n"));
