@@ -286,3 +286,5 @@ html[dir="rtl"] .edform { transform: translateX(50%); }
 .import-review { margin-block: 12px; }
 .import-review summary { cursor: pointer; font-weight: 700; }
 .import-review article { margin-block: .5rem; overflow-wrap: anywhere; }
+
+.rig-library-preview { max-width: min(100%, 360px); max-height: 220px; object-fit: contain; }

@@ -319,7 +319,7 @@
       fields.forEach(function (key) { val(labels[key], profile && profile[key]); });
       if (message) { var status = el("div", "edmsg", message); status.setAttribute("role", "status"); section.appendChild(status); }
       if (source === "equip_items" && row.grp) mountSpecifications(section, row, viewClient, active);
-      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); mountTechnicalLibrary(section, profile.id, viewClient, active); mountPreventiveMaintenance(section, profile.id, viewClient, active); }
+      if (profile) { mountMeterReadings(section, profile.id, viewClient, active); mountComponents(section, profile.id, rig, viewClient, active); mountTechnicalLibrary(section, profile.id, viewClient, active); mountPreventiveMaintenance(section, profile.id, viewClient, active); mountSpareParts(section,profile.id,viewClient,active); }
       if (!isEditor) return;
       var edit = el("button", "chip gold-action", t("profile.edit")); edit.type = "button";
       edit.addEventListener("click", function () {
@@ -418,8 +418,10 @@
     function current(){return active()&&panel.isConnected;}
     function refresh(){
       DB.optionalData(viewClient.from("technical_document_assets").select("technical_documents(*,technical_document_versions(*))").eq("profile_id",profile))
-        .then(function(rows){
+        .then(async function(rows){
           if(!current()||!rows)return;
+          var canVerify=await DB.equipmentRpc(viewClient,"is_rig_document_verifier",{});
+          if(!current())return;
           var docs=rows.map(function(r){return r.technical_documents;}).filter(function(d){return d&&d.archived_at==null;});
           panel.replaceChildren(el("h3","",t("library.title")));
           var filter=el("input","edin");filter.type="search";filter.placeholder=t("library.search");filter.setAttribute("aria-label",filter.placeholder);
@@ -440,7 +442,7 @@
                 var versions=(doc.technical_document_versions||[]).slice().sort(function(a,b){return String(b.created_at).localeCompare(String(a.created_at));});
                 versions.forEach(function(v){
                   var line=el("div","row");line.appendChild(el("bdi","",[v.original_name,v.revision,v.issue_date,t("library.state."+v.state)].filter(Boolean).join(" · ")));
-                  if(v.state==="current"||v.state==="superseded"){
+                  if(v.state==="current"||v.state==="superseded"||(v.state==="staged"&&canVerify)){
                     var download=el("button","chip",t("library.download"));download.type="button";
                     download.addEventListener("click",async function(){
                       download.disabled=true;
@@ -454,6 +456,42 @@
                       finally {download.disabled=false;}
                     });
                     line.appendChild(download);
+                  }
+                  if(canVerify&&v.state==="staged"){
+                    var review=el("button","chip",t("library.verify"));review.type="button";
+                    review.addEventListener("click",function(){
+                      featureForm("library.verify",[{key:"reason",label:t("library.scanEvidence"),required:true,max:2000}],async function(vals){
+                        var res=await viewClient.storage.from(DOC_BUCKET).download(v.object_key);
+                        if(res.error)throw res.error;
+                        var bytes=new Uint8Array(await res.data.arrayBuffer());
+                        if(bytes.length!==Number(v.object_bytes))throw Object.assign(Error(),{code:"FILE_INVALID"});
+                        var sha=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+                        var hex=Array.from(sha,function(x){return x.toString(16).padStart(2,"0");}).join("");
+                        if(!current()||hex!==v.content_sha256)throw Object.assign(Error(),{code:"FILE_INVALID"});
+                        return DB.equipmentRpc(viewClient,"verify_technical_document",{p_version:v.id,p_verified_sha:hex,p_verified_bytes:bytes.length,p_verification_note:vals.reason});
+                      },current,refresh);
+                    });
+                    line.appendChild(review);
+                  }
+                  if((v.state==="current"||v.state==="superseded")&&["image/png","image/jpeg"].includes(v.mime_type)){
+                    var preview=el("button","chip",t("library.preview"));preview.type="button";
+                    preview.addEventListener("click",async function(){
+                      preview.disabled=true;
+                      try {
+                        var res=await viewClient.storage.from(DOC_BUCKET).download(v.object_key);
+                        if(res.error)throw res.error;
+                        var file=new File([res.data],v.original_name,{type:v.mime_type});
+                        var checked=await fingerprintOriginal(file);
+                        if(checked.sha!==v.content_sha256||!current())throw Error();
+                        var url=URL.createObjectURL(file);
+                        var image=el("img","rig-library-preview");image.alt=v.original_name;image.src=url;
+                        image.addEventListener("load",function(){URL.revokeObjectURL(url);},{once:true});
+                        image.addEventListener("error",function(){URL.revokeObjectURL(url);image.remove();},{once:true});
+                        preview.after(image);
+                      } catch(_) { if(current())line.appendChild(el("span","edmsg",t("library.downloadFailed"))); }
+                      finally {preview.disabled=false;}
+                    });
+                    line.appendChild(preview);
                   }
                   block.appendChild(line);
                 });
@@ -494,6 +532,36 @@
           if(result.error)throw result.error;
         } catch(_) { throw Object.assign(Error(),{code:"FILE_STAGE_ONLY"}); }
       },current,refresh);
+    }
+    refresh();
+  }
+
+  function mountSpareParts(parent,profile,viewClient,active){
+    var panel=el("section","asset-profile spare-profile");parent.appendChild(panel);
+    function current(){return active()&&panel.isConnected;}
+    function refresh(){
+      DB.optionalData(viewClient.from("spare_part_compatibility").select("*,spare_parts_catalog(*)").eq("profile_id",profile)).then(function(rows){
+        if(!current()||!rows)return;
+        panel.replaceChildren(el("h3","",t("spare.title")));
+        if(!rows.length)panel.appendChild(el("p","meta",t("spare.empty")));
+        rows.forEach(function(r){
+          var x=r.spare_parts_catalog;if(!x)return;
+          var row=el("article","card");row.appendChild(el("h3","",x.name));
+          [x.part_number,x.oem_part_number,x.manufacturer,x.model,x.description,x.notes,r.evidence].filter(Boolean).forEach(function(v){row.appendChild(el("p","meta",v));});
+          panel.appendChild(row);
+        });
+        if(!isEditor)return;
+        var button=el("button","chip gold-action",t("spare.add"));button.type="button";panel.appendChild(button);
+        button.addEventListener("click",function(){
+          featureForm("spare.add",[
+            {key:"name",label:t("f.part"),required:true,max:250},{key:"number",label:t("spare.number"),max:250},
+            {key:"oem",label:t("spare.oem"),max:250},{key:"maker",label:t("f.manufacturer"),max:250},{key:"model",label:t("f.model"),max:250},
+            {key:"description",label:t("pm.description"),max:2000},{key:"notes",label:t("profile.notes"),max:2000},{key:"document",label:t("spare.doc"),max:50},
+            {key:"evidence",label:t("spare.evidence"),required:true,max:2000}
+          ],function(v){return DB.equipmentRpc(viewClient,"save_rig_spare_part",{p_profile:profile,p_part:null,p_name:v.name,p_number:v.number,p_oem:v.oem,p_manufacturer:v.maker,p_model:v.model,
+            p_description:v.description,p_notes:v.notes,p_evidence:v.evidence,p_catalog_document:v.document||null});},current,refresh);
+        });
+      }).catch(function(){if(current())panel.textContent=t("spare.unavailable");});
     }
     refresh();
   }

@@ -569,4 +569,20 @@ await reset();
 await db.exec(importMigration);
 check('import rerun retains quarantined and duplicate rows',(await db.query(`select count(*)::int n from public.rig_import_review`)).rows[0].n===3);
 
+const partsMigration=readFileSync('supabase/migrations/20261212160009_spare_parts_catalog.sql','utf8');
+await db.exec(partsMigration);
+await asRole('authenticated',EDITOR);
+const part=(asset,id,evidence,doc=null)=>db.query(`select * from public.save_rig_spare_part($1,$2,'Fixture seal','QA-PART','QA-OEM','Fixture maker','Fixture model',null,null,$3,$4)`,[asset,id,evidence,doc]);
+await rejectProfile('spare part needs evidence of compatibility','22023',()=>part(profileFirst.id,null,''));
+await rejectProfile('unrelated or archived maintenance original cannot support a part','22023',()=>part(profileFirst.id,null,'Fixture evidence',original.document_id));
+const partFirst=(await part(profileFirst.id,null,'Fixture reference')).rows[0];
+await part(fixtureComponent,partFirst.id,'Fixture compatibility confirmed');
+await part(fixtureComponent,partFirst.id,'Fixture compatibility confirmed');
+check('one spare part supports multiple verified asset links without duplicate inventory', (await db.query(`select count(*)::int n from public.spare_parts_catalog`)).rows[0].n===1 && (await db.query(`select count(*)::int n from public.spare_part_compatibility`)).rows[0].n===2);
+await reset();await asRole('authenticated',READER);
+await rejectProfile('regular viewer cannot alter spare parts catalog','42501',()=>part(profileFirst.id,null,'Fixture catalog evidence'));
+await reset();
+await db.exec(partsMigration);
+check('parts rerun preserves exactly one catalog item',(await db.query(`select count(*)::int n from public.spare_parts_catalog`)).rows[0].n===1);
+
 console.log(results.join("\n"));
