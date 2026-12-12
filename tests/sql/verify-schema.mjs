@@ -323,4 +323,32 @@ await db.exec(migration);
 const afterEquip = await db.query(`select id, name, hours from public.equip_items order by id`);
 check("migration re-run preserves existing rows and audit history, even after renaming default category", JSON.stringify(beforeEquip.rows) === JSON.stringify(afterEquip.rows) && JSON.stringify(beforeBase) === JSON.stringify(await snapshot()) && JSON.stringify(await equipCounts()) === '{"groups":13,"items":1}');
 
+// Production data is never used. Check the additive archive migration on a populated fixture.
+const archiveMigration = readFileSync("supabase/migrations/20261212_asset_archive.sql", "utf8");
+await db.exec(archiveMigration);
+await db.exec(archiveMigration);
+check("existing equipment and existing references survive archive migration", JSON.stringify(beforeBase) === JSON.stringify(await snapshot()) && JSON.stringify(beforeEquip.rows) === JSON.stringify((await db.query(`select id,name,hours from public.equip_items order by id`)).rows));
+const fixtureId = beforeEquip.rows[0].id;
+async function refuseArchive(role, claims, reason, code) {
+  await asRole(role, claims);
+  let actual;
+  try { await db.query(`select public.archive_equipment_item($1,$2)`, [fixtureId, reason]); } catch(e) { actual = e.code; }
+  await reset();
+  check(`archive denied for ${claims?.email ?? role} (${code})`, actual === code, actual);
+}
+await refuseArchive("anon", null, "fixture", "42501");
+await refuseArchive("authenticated", READER, "fixture", "42501");
+await refuseArchive("authenticated", EDITOR, " ", "22023");
+await asRole("authenticated", EDITOR);
+await db.query(`select public.archive_equipment_item($1,'fixture archive')`, [fixtureId]);
+await db.query(`select public.archive_equipment_item($1,'fixture duplicate retry')`, [fixtureId]);
+check("archived item is hidden from subsequent app reads", (await db.query(`select id from public.equip_items where id=$1`,[fixtureId])).rows.length === 0);
+try { await db.query(`select public.save_record('equip_items','{"name":"After archive"}',$1)`,[fixtureId]); check("archived item is edit-locked", false); } catch(e) { check("archived item is edit-locked", e.code === "55000", e.code); }
+await reset();
+check("archive retains the original item", (await db.query(`select id from public.equip_items where id=$1 and archived_at is not null`,[fixtureId])).rows.length === 1);
+const archiveLog = (await db.query(`select actor, reason from public.change_log where record_id=$1 and action='archive'`, [fixtureId])).rows;
+check("archive records exactly one server-derived actor and reason", JSON.stringify(archiveLog) === JSON.stringify([{actor:EDITOR.email, reason:"fixture archive"}]));
+await db.exec(archiveMigration);
+check("archive migration rerun preserves archive and audit", (await db.query(`select id from public.equip_items where id=$1 and archived_at is not null`,[fixtureId])).rows.length === 1 && (await db.query(`select actor from public.change_log where record_id=$1 and action='archive'`,[fixtureId])).rows.length === 1);
+
 console.log(results.join("\n"));

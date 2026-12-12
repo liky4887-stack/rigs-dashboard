@@ -207,36 +207,42 @@
   function rowName(row) { return row.name || row.title || row.part || row.task || row.item || row.date || row.id; }
 
   function confirmDelete(spec, row) {
+    var archive = spec.table === "equip_items" && row.archiveSupported;
     if (!client || !isEditor || !row.id || spec.table === "rigs") return;
     closeForm();
     var card = el("div", "edform");
-    card.appendChild(el("h3", "", t("edit.delete") + " · " + rowName(row)));
-    card.appendChild(el("p", "meta", t("edit.deleteConfirm")));
-    var label = el("label", "edlabel", t("edit.reason"));
+    var actionLabel = archive ? "edit.archive" : "edit.delete";
+    card.appendChild(el("h3", "", t(actionLabel) + " · " + rowName(row)));
+    card.appendChild(el("p", "meta", t(archive ? "edit.archiveConfirm" : "edit.deleteConfirm")));
+    var label = el("label", "edlabel", t(archive ? "edit.archiveReasonLabel" : "edit.reason"));
     label.htmlFor = "delete-reason";
     card.appendChild(label);
     var reason = el("input", "edin"); reason.type = "text"; reason.id = label.htmlFor;
+    if (archive) { reason.required = true; reason.maxLength = 2000; reason.dir = "auto"; }
     card.appendChild(reason);
     var msg = el("div", "edmsg"); msg.setAttribute("role", "status");
     var actions = el("div", "edrow");
-    var remove = el("button", "chip danger", t("edit.delete")); remove.type = "button";
+    var remove = el("button", "chip danger", t(actionLabel)); remove.type = "button";
     var cancel = el("button", "chip", t("edit.cancel")); cancel.type = "button";
     cancel.addEventListener("click", closeForm);
     remove.addEventListener("click", function () {
       var version = mountVersion, saveClient = client;
+      var why = reason.value.trim();
+      if (archive && !why) { msg.textContent = t("edit.archiveReason"); reason.focus(); return; }
       remove.disabled = cancel.disabled = true;
-      DB.deleteRow(saveClient, spec.table, row.id, reason.value.trim()).then(function () {
+      var request = archive ? DB.archiveEquipmentItem(saveClient, row.id, why) : DB.deleteRow(saveClient, spec.table, row.id, why);
+      request.then(function () {
         if (version !== mountVersion) return;
         closeForm();
         var status = document.getElementById("save-status");
-        status.textContent = t("edit.deleted");
+        status.textContent = t(archive ? "edit.archived" : "edit.deleted");
         return DB.fetchAll(saveClient).then(function (data) {
           if (version === mountVersion) window.RigApp.setData(data);
         }).catch(function () { status.textContent = t("edit.reloadAfterDelete"); });
       }).catch(function (error) {
         if (version !== mountVersion) return;
         remove.disabled = cancel.disabled = false;
-        msg.textContent = t(error.code === "23503" ? "edit.deleteChildren" : "edit.deleteError");
+        msg.textContent = t(archive ? "edit.archiveError" : (error.code === "23503" ? "edit.deleteChildren" : "edit.deleteError"));
       });
     });
     actions.appendChild(remove); actions.appendChild(cancel);
@@ -266,8 +272,8 @@
         eb.type = "button";
         eb.addEventListener("click", function () { openEdit(spec, r); });
         bar.appendChild(eb);
-        if (r.id && DELETE_TABLES[spec.table]) {
-          var remove = el("button", "chip danger", t("edit.delete") + " · " + rowName(r));
+        if (r.id && (DELETE_TABLES[spec.table] || (spec.table === "equip_items" && r.archiveSupported))) {
+          var remove = el("button", "chip danger", t(spec.table === "equip_items" ? "edit.archive" : "edit.delete") + " · " + rowName(r));
           remove.type = "button";
           remove.addEventListener("click", function () { confirmDelete(spec, r); });
           bar.appendChild(remove);

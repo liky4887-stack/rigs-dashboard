@@ -71,8 +71,8 @@
       mr: (t.mr || []).map(function (m) { return { id: m.id, rig: m.rig, date: m.date, item: m.item, text: m.text }; }),
       equipGroups: (t.equip_groups || []).map(function (g) { return { id: g.id, rig: g.rig, name: g.name, defaultEngines: g.default_engines === true }; })
         .sort(function (a, b) { return Number(b.defaultEngines) - Number(a.defaultEngines) || natCmp(a.name || "", b.name || "") || natCmp(a.id, b.id); }),
-      equipItems: (t.equip_items || []).map(function (x) {
-        return { id: x.id, grp: x.grp, name: x.name, manufacturer: x.manufacturer, model: x.model,
+      equipItems: (t.equip_items || []).filter(function (x) { return x.archived_at == null; }).map(function (x) {
+        return { id: x.id, grp: x.grp, name: x.name, archiveSupported: Object.prototype.hasOwnProperty.call(x, "archived_at"), manufacturer: x.manufacturer, model: x.model,
                  serial: x.serial, asset_no: x.asset_no, hours: x.hours, status: x.status };
       }).sort(function (a, b) { return natCmp(a.name || "", b.name || "") || natCmp(a.id, b.id); })
     };
@@ -130,6 +130,12 @@
     });
   }
 
+  function archiveEquipmentItem(client, id, reason) {
+    return client.rpc("archive_equipment_item", { p_id: id, p_reason: reason }).then(function (res) {
+      if (res.error) throw res.error;
+    });
+  }
+
   function stripKeys(row) {
     var out = {};
     Object.keys(row).forEach(function (k) {
@@ -139,5 +145,5 @@
     return out;
   }
 
-  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow };
+  return { TABLES: TABLES, VENDOR_URL: VENDOR_URL, configured: configured, ensureVendor: ensureVendor, createClient: createClient, toAppData: toAppData, natCmp: natCmp, fetchAll: fetchAll, saveRow: saveRow, deleteRow: deleteRow, archiveEquipmentItem: archiveEquipmentItem };
 });

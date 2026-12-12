@@ -128,3 +128,13 @@ test("fetchAll: 2,041 shuffled fixture rows, stable 999-row pages and a lower AP
     assert.equal(Math.max(...sizes), Math.min(cap, 999));
   }
 });
+
+test("archive interface is compatible with existing deployments and hides archived rows", async () => {
+  const d = DB.toAppData({ equip_items: [
+    { id: "legacy" }, { id: "ready", archived_at: null }, { id: "hidden", archived_at: "2026-12-12T00:00:00Z" }
+  ] });
+  assert.deepEqual(d.equipItems.map(x => [x.id, x.archiveSupported]), [["legacy", false], ["ready", true]]);
+  const c = mockClient();
+  await DB.archiveEquipmentItem(c, "item-1", "Audit reason");
+  assert.deepEqual(c.calls, [{ fn: "archive_equipment_item", args: { p_id: "item-1", p_reason: "Audit reason" } }]);
+});
