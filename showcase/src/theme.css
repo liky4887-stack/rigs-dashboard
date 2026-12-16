@@ -1,0 +1,83 @@
+/* Theme values re-created from the live H&E stylesheet (same tokens as the
+   rigs dashboard), so the showcase reads as the same family of product. */
+@font-face { font-family: "Readex Pro"; src: url("/fonts/readex-pro-arabic-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Readex Pro"; src: url("/fonts/readex-pro-arabic-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Readex Pro"; src: url("/fonts/readex-pro-arabic-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Readex Pro"; src: url("/fonts/readex-pro-arabic-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Readex Pro"; src: url("/fonts/readex-pro-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: "Readex Pro"; src: url("/fonts/readex-pro-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F; }
+
+:root {
+  --v-bg: #0e1a26;
+  --v-surface: rgba(20, 34, 50, .74);
+  --v-well: #0f1b29;
+  --v-well2: #1d3248;
+  --v-border: #2c435a;
+  --v-text: #eef3f8;
+  --v-muted: #92a7bc;
+  --v-accent: #e3a857;
+  --v-accent-hover: #cf9647;
+  --v-accent-soft: rgba(227, 168, 87, .14);
+  --v-on-accent: #14202c;
+  --v-radius: 14px;
+  --v-pane-radius: 22px;
+  --v-red: #f08f7e;
+  --v-red-soft: rgba(240, 143, 126, .15);
+  --v-amber: #e6b85c;
+  --v-amber-soft: rgba(230, 184, 92, .14);
+  --v-green: #6fd3b0;
+  --v-green-soft: rgba(111, 211, 176, .14);
+  --v-hover: rgba(255, 255, 255, .07);
+  --v-pane-bg: linear-gradient(160deg, #34446280, #16203694 55%, #241a2a85);
+  --v-rim: rgba(147, 175, 205, .2);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+html { scroll-behavior: auto; }
+body {
+  min-height: 100vh;
+  background: radial-gradient(120% 90% at 20% 0%, #1b3046, #0f1c2a, #09121b) fixed;
+  color: var(--v-text);
+  font-family: "Readex Pro", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+#root { min-height: 100vh; }
+button { font-family: inherit; }
+a { color: inherit; }
+
+.glass {
+  background: var(--v-pane-bg);
+  border: 1px solid var(--v-rim);
+  border-radius: var(--v-pane-radius);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.chip {
+  border: 1px solid var(--v-rim);
+  background: rgba(255, 255, 255, .05);
+  color: var(--v-text);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.chip:hover { background: var(--v-hover); }
+.chip.accent { background: var(--v-accent); border-color: var(--v-accent); color: var(--v-on-accent); font-weight: 600; }
+.chip.accent:hover { background: var(--v-accent-hover); }
+.muted { color: var(--v-muted); }
+.badge-demo {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  color: var(--v-amber); background: var(--v-amber-soft);
+  border: 1px solid rgba(230, 184, 92, .35);
+  padding: 3px 10px; border-radius: 999px;
+}
+@media (max-width: 767px) {
+  /* Owner's rule: no stacked backdrop blur on mobile (lag). Flat tint instead. */
+  .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: linear-gradient(160deg, #2c3d55, #17222f 55%, #241d2c); }
+}

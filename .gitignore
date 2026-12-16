@@ -1,0 +1,6 @@
+
+# Showcase app
+showcase/node_modules/
+showcase/dist/
+__pycache__/
+*.pyc

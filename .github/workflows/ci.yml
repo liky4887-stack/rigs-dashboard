@@ -49,3 +49,12 @@ jobs:
           name: screenshots
           path: screenshots/
           if-no-files-found: error
+  showcase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The showcase app (showcase/): type check, production build, data guards
+      - run: cd showcase && npm ci && npm run build && node --test tests/showcase-data.test.mjs
