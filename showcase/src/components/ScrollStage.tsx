@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useReducedMotion } from "framer-motion";
-import { anchorAt, beatAt, BEATS, clamp, FILM_END, FILM_HEIGHT, FILM_MARKERS, FILM_WIDTH, secondsAt } from "../data/film.ts";
-import { AMBIENT_URL, ASSEMBLED_STILL_URL, ASSEMBLY_POSTER_URL, FILM_FRAME_RATE, WIDE_POSTER_URL, WIDE_STILL_URL } from "../data/media.ts";
-import { FilmFrames, frameAt } from "./FilmFrames.ts";
+import { anchorAt, beatAt, BEATS, bridgeAlphaAt, clamp, FILM_END, FILM_HEIGHT, FILM_MARKERS, FILM_WIDTH, stageAt } from "../data/film.ts";
+import { AMBIENT_URL, ASSEMBLED_STILL_URL, ASSEMBLY_POSTER_URL, FILM_FRAME_RATE, OPENING_POSTER_URL, OPENING_WIDE_POSTER_URL, WIDE_POSTER_URL, WIDE_STILL_URL } from "../data/media.ts";
+import { CLIPS, FilmFrames, frameAt, HAS_OPENING } from "./FilmFrames.ts";
 import { FilmSound } from "./FilmSound.ts";
 import brandMark from "../assets/logo-icon-light.png";
 import { PARTS } from "../data/parts.ts";
@@ -60,6 +60,7 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
       if (sound.current === service) { enabled.current = true; setAudio("on"); }
     } catch { if (sound.current === service) setAudio("error"); }
   }
+  const withOpening = HAS_OPENING && !onSelect;
   const staticFrame = !__SHOWCASE_HAS_FILM__ || !!calm || failed;
   const final = staticFrame || (settled?.time ?? 0) >= FILM_END - 0.02;
   const active = !final && settled && settled.index >= 0 ? BEATS[settled.index] : null;
@@ -72,7 +73,7 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
     if (!ctx) { setFailed(true); return; }
     let top = 0, range = 1, height = 1;
     let goal = 0, actual = 0, raf = 0, last = 0, settledTimer = 0;
-    let presented = -1, lastDraw = 0, lastInput = -Infinity;
+    let presented = -1, presentedClip = 1, lastDraw = 0, lastInput = -Infinity, lastGoal = 0;
     let lastReport = "", visible = false, disposed = false;
     let seam = -1, intro = -1;
     const frames = new FilmFrames(wide, ctx, queue, () => setFailed(true));
@@ -98,23 +99,28 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
       const dt = last ? Math.min(50, now - last) : 16.7;
       last = now;
       // One-frame response for a flick; only sub-frame damping during a drag.
+      lastGoal = goal;
       const delta = goal - actual;
       actual = Math.abs(delta) > 0.025 ? goal : actual + delta * (1 - Math.pow(0.26, dt / 16.7));
       const elapsed = now - lastInput;
       const quiet = elapsed >= 92;
       if (quiet || Math.abs(actual - goal) < 0.0008) actual = goal;
-      const frame = frameAt(secondsAt(actual));
-      const shown = frames.draw(frame);
+      const point = stageAt(actual, withOpening);
+      frames.setClip(point.clip);
+      const frame = frameAt(point.clip, point.time);
+      const bridge = point.clip === 1 ? bridgeAlphaAt(actual, withOpening) : 1;
+      const shown = bridge < 1 ? frames.drawBridge(bridge) : frames.draw(frame);
       if (shown !== null) {
         if (!visible) { canvas!.dataset.ready = "true"; visible = true; }
-        const direction = shown - presented;
-        canvas!.dispatchEvent(new CustomEvent("rigframe", { detail: { seconds: shown } }));
-        if (enabled.current && !quiet && !document.hidden && presented >= 0 && direction !== 0) {
+        const scrollDirection = goal - lastGoal || shown - presented;
+        const direction = point.clip === presentedClip ? shown - presented : scrollDirection * CLIPS[point.clip].fps / 24;
+        canvas!.dispatchEvent(new CustomEvent("rigframe", { detail: { clip: point.clip, seconds: shown } }));
+        if (enabled.current && !quiet && !document.hidden && direction !== 0) {
           const speed = Math.abs(direction) / Math.max(0.022, (now - lastDraw) / 1000);
-          sound.current?.grain(shown, direction, speed);
+          sound.current?.grain(point.clip, shown, direction, speed);
         }
         lastDraw = now;
-        presented = shown;
+        presented = shown; presentedClip = point.clip;
       }
       if (quiet || document.hidden) sound.current?.silence();
       // Like rig 1, tie the handoff to raw geometry so a fast flick never exposes an unfaded edge.
@@ -124,11 +130,11 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
         const lift = Math.round(clamp(goal / 0.115) * 100);
         if (lift !== intro) { intro = lift; pin!.style.setProperty("--lift", String(lift / 100)); }
       }
-      if (quiet && presented >= 0 && Math.abs(presented * FILM_FRAME_RATE - frame) < 0.01) {
+      if (quiet && presentedClip === 1 && presented >= 0) {
         const index = beatAt(presented);
         const key = `${index}:${frame}`;
         if (key !== lastReport) { lastReport = key; setSettled({ index, time: presented }); }
-      }
+      } else if (quiet && presentedClip === 0 && lastReport) { lastReport = ""; setSettled(null); }
       if (!quiet && Math.abs(actual - goal) > 0.0008) queue();
       else last = 0;
     }
@@ -167,7 +173,7 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
         <div className={`stage-frame${focus ? " stage-focus" : ""}`} style={focus ? { transformOrigin: `${focus.x}% ${focus.y}%` } : undefined}>
           {staticFrame ? <img className="stage-film" src={wide ? WIDE_STILL_URL : ASSEMBLED_STILL_URL} alt="" /> : (
             <>
-              <img className="stage-film stage-first" src={wide ? WIDE_POSTER_URL : ASSEMBLY_POSTER_URL} alt="" />
+              <img className="stage-film stage-first" src={wide ? (withOpening ? OPENING_WIDE_POSTER_URL : WIDE_POSTER_URL) : (withOpening ? OPENING_POSTER_URL : ASSEMBLY_POSTER_URL)} alt="" />
               <canvas key={wide ? "wide" : "portrait"} ref={film} className="stage-film rig-render" width={wide ? 1200 : 360} height={640} aria-hidden="true" />
             </>
           )}

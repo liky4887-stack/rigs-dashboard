@@ -1,10 +1,10 @@
-import { ASSEMBLY_AUDIO_URL } from "../data/media.ts";
+import { CLIPS } from "./FilmFrames.ts";
 
 /** Short, cross-faded windows of the actual soundtrack. Scrubbing never starts an autonomous audio stream. */
 export class FilmSound {
   private context: AudioContext | null = null;
-  private forward: AudioBuffer | null = null;
-  private reverse: AudioBuffer | null = null;
+  private forward: (AudioBuffer | null)[] = [];
+  private reverse: (AudioBuffer | null)[] = [];
   private bus: GainNode | null = null;
   private lastGrain = -Infinity;
   private direction = 0;
@@ -18,21 +18,23 @@ export class FilmSound {
       this.bus.gain.value = 0;
       this.bus.connect(context.destination);
     }
-    this.load ??= fetch(ASSEMBLY_AUDIO_URL).then(response => {
+    this.load ??= Promise.all(CLIPS.map(spec => fetch(spec.audio).then(response => {
       if (!response.ok) throw new Error("Soundtrack unavailable");
       return response.arrayBuffer();
-    }).then(bytes => context.decodeAudioData(bytes)).then(buffer => {
-      this.forward = buffer;
-      const reverse = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-      for (let c = 0; c < buffer.numberOfChannels; c++) reverse.getChannelData(c).set(buffer.getChannelData(c).slice().reverse());
-      this.reverse = reverse;
+    }).then(bytes => context.decodeAudioData(bytes)))).then(buffers => {
+      this.forward = buffers;
+      this.reverse = buffers.map(buffer => {
+        const reverse = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+        for (let c = 0; c < buffer.numberOfChannels; c++) reverse.getChannelData(c).set(buffer.getChannelData(c).slice().reverse());
+        return reverse;
+      });
     }).catch(error => { this.load = null; throw error; });
     await this.load;
   }
 
-  grain(time: number, direction: number, speed: number) {
+  grain(clip: number, time: number, direction: number, speed: number) {
     const {context, bus} = this;
-    const buffer = direction >= 0 ? this.forward : this.reverse;
+    const buffer = direction >= 0 ? this.forward[clip] : this.reverse[clip];
     if (!context || !bus || !buffer || context.state !== "running") return;
     const now = context.currentTime;
     if (Math.sign(direction) === this.direction && now - this.lastGrain < 0.026) return;

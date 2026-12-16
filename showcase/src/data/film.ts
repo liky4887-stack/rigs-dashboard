@@ -63,3 +63,34 @@ export const FILM_MARKERS = [
   { id: "pipe-deck", x: 396, y: 991 },
   { id: "mud-pumps", x: 107, y: 923 },
 ] as const;
+
+/** Opening walk-in clip A: 8s at 24fps, then the assembly clip B. */
+export const OPENING_SECONDS = 8.0;
+const OPENING_SHARE = 0.4;
+export interface StagePoint { clip: 0 | 1; time: number; }
+export function stageAt(progress: number, withOpening: boolean): StagePoint {
+  const p = clamp(progress);
+  if (!withOpening) return { clip: 1, time: secondsAt(p) };
+  if (p < OPENING_SHARE) return { clip: 0, time: (p / OPENING_SHARE) * OPENING_SECONDS };
+  return { clip: 1, time: Math.max(0, secondsAt((p - OPENING_SHARE) / (1 - OPENING_SHARE)) - BRIDGE_SECONDS) };
+}
+
+/** Assembly opacity for the scroll seam: 1 outside the A->B bridge window. */
+export function bridgeAlphaAt(progress: number, withOpening: boolean) {
+  if (!withOpening) return 1;
+  const p = clamp(progress);
+  if (p < OPENING_SHARE) return 1;
+  return bridgeAt(secondsAt((p - OPENING_SHARE) / (1 - OPENING_SHARE)));
+}
+
+/** A->B join: the two generations render the same pad within +-4% size and +-1%
+ *  center, but textures, shadow and cloud detail differ. A short crossfade from the
+ *  opening's last frame into the frozen assembly first frame hides the style jump;
+ *  assembly playback starts only after the fade, so its first part lands crisply. */
+export const BRIDGE_SECONDS = 0.35;
+/** B-content opacity across the bridge: 0 (all A) -> 1 (all B). 1 past the bridge. */
+export function bridgeAt(rawTime: number) {
+  if (rawTime >= BRIDGE_SECONDS) return 1;
+  const t = clamp(rawTime / BRIDGE_SECONDS);
+  return t * t * (3 - 2 * t);
+}
