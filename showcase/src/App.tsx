@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { LangContext, type Lang } from "./i18n.ts";
 import { Login } from "./screens/Login.tsx";
 import { RigPicker } from "./screens/RigPicker.tsx";
+import { rigById } from "./data/rigs.ts";
 import { RigPage } from "./screens/RigPage.tsx";
 
 const subscribe = (cb: () => void) => {
@@ -40,8 +41,8 @@ export function App() {
   let screen;
   if (!authed) {
     screen = <Login onEnter={() => { setAuthed(true); go("#/rigs"); }} />;
-  } else if (rigMatch) {
-    screen = <RigPage rigId={rigMatch[1]} onBack={() => go("#/rigs")} />;
+  } else if (rigMatch && rigById(rigMatch[1])) {
+    screen = <RigPage key={rigMatch[1]} rigId={rigMatch[1]} onBack={() => go("#/rigs")} />;
   } else {
     screen = (
       <RigPicker

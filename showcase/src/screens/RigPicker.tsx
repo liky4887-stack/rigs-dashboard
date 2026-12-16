@@ -62,8 +62,9 @@ export function RigPicker({ onPick, onSignOut }: { onPick: (id: string) => void;
               className="rig-card glass"
               onClick={() => onPick(rig.id)}
               initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.12 + i * 0.045, ease: SOFT }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.18 }}
+              transition={{ duration: 0.7, delay: 0.12 + (i % 4) * 0.045, ease: SOFT }}
               whileHover={{ y: -6 }}
             >
               <div className="rig-card-id">{rig.id}</div>

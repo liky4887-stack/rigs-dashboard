@@ -261,3 +261,33 @@
 .record-card-name { font-size: 15px; font-weight: 600; }
 .record-card-meta { display: flex; flex-direction: column; gap: 3px; margin-top: 10px; font-size: 12px; }
 .records-foot { margin-top: 26px; display: flex; justify-content: center; }
+
+/* Portrait film stays intact; the ambient surround fills the desktop sides. */
+.landing-top { position: fixed; top: 14px; inset-inline: 14px; z-index: 32; }
+.landing .stage-section { height: 350svh; }
+.landing .login { background: radial-gradient(ellipse at 50% 70%, #302833, #101c29 70%); min-height: 88svh; }
+.login-title { margin-bottom: 14px; }
+.stage-section.stage-static, .landing .stage-section.stage-static { height: 100svh; }
+.stage-pin { background-position: center; background-size: cover; isolation: isolate; }
+.stage-pin::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg,#09121bed,#16233177 45%,#09121bed); }
+.stage-frame { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(100%, calc(100svh * 0.5625)); aspect-ratio: 9 / 16; top: 50%; translate: 0 -50%; }
+.stage-film { object-fit: contain; }
+.stage-vignette { background: linear-gradient(0deg,#070e17ad,transparent 23%,transparent 85%,#070e1766); }
+.stage-annotation { position: absolute; inset-inline: 22px; bottom: 9svh; z-index: 9; pointer-events: none; }
+.beat-copy { width: fit-content; max-width: 100%; padding: 12px 18px; border-inline-start: 2px solid #e3a857; border-radius: 8px; background: #0b1628e8; box-shadow: 0 12px 30px #0004; display:grid; gap:4px; animation: beat-in .28s ease-out both; }
+.beat-copy strong { font-size: clamp(17px,2.3vw,29px); }
+.beat-copy small { color:#ffd49b; font-variant-numeric:tabular-nums; }
+.beat-copy span { color:#bbc8da; font-size: 12px; }
+@media (min-width: 950px) { .stage-annotation { inset-inline-start: 5vw; inset-inline-end: auto; max-width: calc((100vw - 100svh * .5625) / 2 - 7vw); bottom: 22svh; } }
+.hotspot-dot { inset: 16px; }
+.beat-accent { position:absolute; width:0; height:0; z-index:5; pointer-events:none; }
+.beat-ring { position:absolute; width:42px; height:42px; margin:-21px; border:1px solid #ffdda3; border-radius:50%; box-shadow:0 0 22px #ffd083b0,inset 0 0 14px #ffd08363; animation: beat-in .35s both; }
+.beat-accent i { position:absolute; border-radius:50%; width:4px; height:4px; background:#ffdc9e; animation: mote-lock .68s ease-out both; }
+@keyframes mote-lock { from { transform: translate(var(--dx), var(--dy)); opacity: 0; } 30% { opacity: 1; } to { transform: translate(0, 0); opacity: 0; } }
+@keyframes beat-in { from { opacity:0; translate:0 5px; } to { opacity:1; translate:0 0; } }
+.stage-sound { position:absolute; top: 88px; inset-inline-end: 18px; z-index: 12; background: #111d2beb; min-height: 44px; }
+@media (max-width: 500px){ .landing-top,.rigpage-top { inset-inline:8px; top:8px; padding: 8px; } .landing-top .topbar-brand {font-size:11px; gap:6px;} .landing-top .chip {padding-inline:8px;} .stage-sound{top:69px; inset-inline-end:9px;} .stage-annotation{inset-inline:12px; bottom:3svh;} }
+@media(prefers-reduced-motion: reduce) { .beat-copy,.beat-ring,.beat-accent i {animation:none;} }
+
+.stage-empty { display:grid; place-items:center; padding: 80px 24px 24px; }
+.stage-empty .beat-copy { position:relative; }

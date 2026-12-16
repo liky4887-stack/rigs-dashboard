@@ -3,8 +3,9 @@
  * records as cards below it — the same content the sheet shows, listed for
  * direct access. Records are demo until the system seam lands.
  */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import logo from "../assets/logo-icon-light.png";
 import { ScrollStage } from "../components/ScrollStage.tsx";
 import { HotspotPanel } from "../components/HotspotPanel.tsx";
 import { PARTS } from "../data/parts.ts";
@@ -20,11 +21,25 @@ export function RigPage({ rigId, onBack }: { rigId: string; onBack: () => void }
   const rig = rigById(rigId);
   const [selected, setSelected] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!selected) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const close = document.querySelector<HTMLButtonElement>(".sheet-head button");
+    close?.focus({preventScroll:true});
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelected(null);
+      if (event.key === "Tab" && close) { event.preventDefault(); close.focus(); }
+    };
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("keydown", key); previouslyFocused?.focus({preventScroll:true}); };
+  }, [selected]);
+
   return (
     <div className="rigpage">
       <header className="topbar glass rigpage-top">
         <div className="topbar-brand">
           <button type="button" className="chip" onClick={onBack}>‹ {t("back")}</button>
+          <img src={logo} width="30" height="25" alt="" />
           <div>
             <div className="topbar-title">{rigId} · {rig ? (lang === "ar" ? rig.ar : rig.en) : ""}</div>
             <div className="muted topbar-sub">{t("company")}</div>

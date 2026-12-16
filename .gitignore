@@ -4,3 +4,6 @@ showcase/node_modules/
 showcase/dist/
 __pycache__/
 *.pyc
+
+# Owner-supplied film and all derived media are local only.
+/showcase/public/media/

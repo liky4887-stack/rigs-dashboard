@@ -40,6 +40,11 @@ const STR = {
     close: "إغلاق",
     demoData: "بيانات تجريبية — تُستبدل بسجلات النظام",
     langToggle: "English",
+    filmUnavailable: "الفيديو غير مرفق بهذه النسخة",
+    soundOn: "تشغيل صوت الفيديو",
+    soundOff: "كتم صوت الفيديو",
+    soundLoading: "جارٍ تحميل الصوت",
+    soundRetry: "أعد محاولة تشغيل الصوت",
     part: "جزء",
   },
   en: {
@@ -74,6 +79,11 @@ const STR = {
     close: "Close",
     demoData: "Demo data — replaced by system records",
     langToggle: "العربية",
+    filmUnavailable: "This preview does not include the film",
+    soundOn: "Enable film sound",
+    soundOff: "Mute film sound",
+    soundLoading: "Loading sound",
+    soundRetry: "Retry film sound",
     part: "part",
   },
 } as const;

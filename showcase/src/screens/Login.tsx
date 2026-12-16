@@ -1,16 +1,8 @@
-/*
- * Entry page, in the H&E login's pattern: a single glass card over the
- * sunset field, password only (the shared editor code pattern — no email
- * field, no signup).
- *
- * PLACEHOLDER GATE: the demo code below stands in until sign-in is wired to
- * the system's real accounts. It guards demo data only; nothing behind it
- * touches the live records.
- */
 import { useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { ParticleField } from "../components/ParticleField.tsx";
-import logoMark from "../assets/logo-mark-light.png";
+import { ScrollStage } from "../components/ScrollStage.tsx";
+import { useLang } from "../i18n.ts";
+import logo from "../assets/logo-icon-light.png";
 import { useT } from "../i18n.ts";
 
 /** Demo-only code. Replaced by real sign-in when the records seam lands. */
@@ -22,6 +14,7 @@ export function Login({ onEnter }: { onEnter: () => void }) {
   const [pw, setPw] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [wrong, setWrong] = useState(false);
+  const { lang, setLang } = useLang();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -34,16 +27,25 @@ export function Login({ onEnter }: { onEnter: () => void }) {
   };
 
   return (
-    <div className="login">
-      <ParticleField />
+    <main className="landing">
+      <header className="landing-top topbar glass">
+        <div className="topbar-brand"><img src={logo} width="36" height="31" alt="" /><span>{t("company")}</span></div>
+        <div className="topbar-side">
+          <button type="button" className="chip" onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{t("langToggle")}</button>
+          <button type="button" className="chip accent" onClick={() => document.getElementById("access")?.focus()}>{t("loginTitle")}</button>
+        </div>
+      </header>
+      <ScrollStage />
+      <section className="login" id="access" tabIndex={-1} aria-labelledby="access-title">
       <motion.div
         className="login-card glass"
         initial={{ opacity: 0, y: 26 }}
-        animate={{ opacity: 1, y: 0 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.25 }}
         transition={{ duration: 0.9, ease: SOFT }}
       >
-        <div className="login-mark" aria-hidden="true"><img src={logoMark} alt="" /></div>
-        <h1 className="login-title">{t("loginSub")}</h1>
+        <div className="login-mark" aria-hidden="true"><img src={new URL("../assets/logo-mark-light.png", import.meta.url).href} alt="" /></div>
+        <h1 className="login-title" id="access-title">{t("loginSub")}</h1>
         <form onSubmit={submit} noValidate>
           <label className="login-label" htmlFor="pw">{t("password")}</label>
           <div className="login-pwrow">
@@ -57,7 +59,6 @@ export function Login({ onEnter }: { onEnter: () => void }) {
                 setPw(e.target.value);
                 setWrong(false);
               }}
-              autoFocus
             />
             <button type="button" className="chip login-eye" onClick={() => setShowPw((s) => !s)}>
               {showPw ? t("hide") : t("show")}
@@ -68,6 +69,7 @@ export function Login({ onEnter }: { onEnter: () => void }) {
         </form>
         <span className="badge-demo">{t("demo")}</span>
       </motion.div>
-    </div>
+      </section>
+    </main>
   );
 }

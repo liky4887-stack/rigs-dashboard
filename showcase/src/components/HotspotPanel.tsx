@@ -33,6 +33,7 @@ export function HotspotPanel({ rigId, partId, onClose }: { rigId: string; partId
           <motion.aside
             className="sheet glass"
             role="dialog"
+            aria-modal="true"
             aria-label={lang === "ar" ? part.ar : part.en}
             initial={{ y: "108%" }}
             animate={{ y: 0 }}
@@ -41,7 +42,7 @@ export function HotspotPanel({ rigId, partId, onClose }: { rigId: string; partId
           >
             <div className="sheet-head">
               <div>
-                <div className="sheet-count muted">{rigId} · {lang === "ar" ? part.en : part.ar}</div>
+                <div className="sheet-count muted"><bdi>{rigId}</bdi></div>
                 <h3 className="sheet-title">{lang === "ar" ? part.ar : part.en}</h3>
               </div>
               <button type="button" className="chip" onClick={onClose}>{t("close")}</button>
@@ -54,7 +55,6 @@ export function HotspotPanel({ rigId, partId, onClose }: { rigId: string; partId
               {record.manuals.map((m) => (
                 <li key={m.kind} className="sheet-row">
                   <span>{lang === "ar" ? m.titleAr : m.titleEn}</span>
-                  <span className="muted">{lang === "ar" ? m.titleEn : m.titleAr}</span>
                 </li>
               ))}
             </ul>

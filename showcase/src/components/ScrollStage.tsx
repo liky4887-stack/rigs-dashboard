@@ -1,305 +1,166 @@
-/*
- * The scroll-scrubbed assembly stage, built on the reference scroll
- * component's patterns:
- *
- *  - The scroll position is the playhead. A pinned (sticky) stage holds for
- *    a long section of page; progress through that section is the build.
- *  - Progress is smoothed in a rAF loop — an eighth of the gap per sixtieth
- *    of a second, whatever the refresh rate — so the rig slows into a stop
- *    instead of hitting it.
- *  - Progress -> film time goes through a monotone cubic (Fritsch-Carlson)
- *    over the TRAVEL points, the same corner-free speed curve as the
- *    reference. Seeks are quantised to frame middles and asked for only
- *    when the target frame actually changes.
- *  - The decoder is woken at once (muted play/pause; iOS ignores preload),
- *    and styles are written only when they change.
- *
- * With no video set (src/data/media.ts) the same loop assembles the
- * procedural SVG rig part by part. When the film lands it drops in without
- * touching this file.
- */
-import { useEffect, useRef, useState } from "react";
-import { ASSEMBLED, FILM_SECONDS, PARTS, TRAVEL } from "../data/parts.ts";
-import { ASSEMBLY_POSTER_URL, ASSEMBLY_VIDEO_URL, FILM_FRAME_RATE } from "../data/media.ts";
-import { RigSilhouette } from "./RigSilhouette.tsx";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useReducedMotion } from "framer-motion";
+import { anchorAt, beatAt, BEATS, clamp, FILM_END, FILM_HEIGHT, FILM_MARKERS, FILM_WIDTH, secondsAt } from "../data/film.ts";
+import { AMBIENT_URL, ASSEMBLED_STILL_URL, ASSEMBLY_POSTER_URL, ASSEMBLY_VIDEO_URL, FILM_FRAME_RATE } from "../data/media.ts";
+import { FilmSound } from "./FilmSound.ts";
+import { PARTS } from "../data/parts.ts";
 import { useLang, useT } from "../i18n.ts";
 
-const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
-const gentle = (t: number) => t * t * (3 - 2 * t);
+const spot = (x: number, y: number): CSSProperties => ({ left: `${x / FILM_WIDTH * 100}%`, top: `${y / FILM_HEIGHT * 100}%` });
+const BEAT_RECORD = ["substructure", "bop", "drill-floor", "derrick", null, "traveling-block", null, "pipe-deck"] as const;
+const MOTES = Array.from({length: 12}, (_, i) => ({
+  "--dx": `${Math.cos(i / 12 * Math.PI * 2) * (31 + i % 3 * 8)}px`,
+  "--dy": `${Math.sin(i / 12 * Math.PI * 2) * (31 + i % 3 * 8)}px`,
+  animationDelay: `${i % 3 * 55}ms`,
+} as CSSProperties));
 
-/* Tangents for a monotone cubic through TRAVEL, worked out once: the speed
-   stays continuous and never runs backwards. */
-const TANGENTS = (() => {
-  const n = TRAVEL.length;
-  const d: number[] = [];
-  for (let i = 0; i < n - 1; i += 1) d.push((TRAVEL[i + 1][1] - TRAVEL[i][1]) / (TRAVEL[i + 1][0] - TRAVEL[i][0]));
-  const m = new Array<number>(n);
-  m[0] = d[0];
-  m[n - 1] = d[n - 2];
-  for (let i = 1; i < n - 1; i += 1) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
-  for (let i = 0; i < n - 1; i += 1) {
-    if (d[i] === 0) {
-      m[i] = 0;
-      m[i + 1] = 0;
-      continue;
-    }
-    const a = m[i] / d[i];
-    const b = m[i + 1] / d[i];
-    const s = a * a + b * b;
-    if (s > 9) {
-      const t = 3 / Math.sqrt(s);
-      m[i] = t * a * d[i];
-      m[i + 1] = t * b * d[i];
-    }
-  }
-  return m;
-})();
-
-/** Scroll progress -> seconds of film, along the corner-free curve. */
-const filmTime = (p: number) => {
-  let i = 0;
-  while (i < TRAVEL.length - 2 && p > TRAVEL[i + 1][0]) i += 1;
-  const [x0, y0] = TRAVEL[i];
-  const [x1, y1] = TRAVEL[i + 1];
-  const h = x1 - x0;
-  const t = clamp((p - x0) / h);
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return (
-    (2 * t3 - 3 * t2 + 1) * y0 +
-    (t3 - 2 * t2 + t) * h * TANGENTS[i] +
-    (-2 * t3 + 3 * t2) * y1 +
-    (t3 - t2) * h * TANGENTS[i + 1]
-  );
-};
-
-/* The content frame the stand-in is drawn in and the film will be
-   measured in. Hotspots live in this frame, not in stage pixels. The frame
-   is the drawing's 1200x900 field with 60/90 units of margin on the left
-   and top, so the crown clears the fixed top bar. */
-const CONTENT_X = -60;
-const CONTENT_Y = -90;
-const CONTENT_W = 1320;
-const CONTENT_H = 990;
-
-export function ScrollStage({ onSelect }: { onSelect: (partId: string) => void }) {
+export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void }) {
   const t = useT();
   const { lang } = useLang();
   const section = useRef<HTMLElement>(null);
-  const pin = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const film = useRef<HTMLVideoElement>(null);
-  const svgRoot = useRef<SVGSVGElement>(null);
-  const parts = useRef<Record<string, SVGGElement | null>>({});
-  const spots = useRef<(HTMLButtonElement | null)[]>([]);
-  const caption = useRef<HTMLDivElement>(null);
-  const hint = useRef<HTMLDivElement>(null);
-  const done = useRef<HTMLDivElement>(null);
-  /** The part currently arriving, mirrored to state only when it changes. */
-  const [active, setActive] = useState(-1);
-  const [videoReady, setVideoReady] = useState(false);
-  const hasVideo = ASSEMBLY_VIDEO_URL.length > 0;
-
-  const register = (id: string) => (el: SVGGElement | null) => {
-    parts.current[id] = el;
-  };
+  const calm = useReducedMotion();
+  const [failed, setFailed] = useState(false);
+  const [settled, setSettled] = useState<{ index: number; time: number } | null>(null);
+  const sound = useRef<FilmSound | null>(null);
+  const enabled = useRef(false);
+  const [audio, setAudio] = useState<"off" | "loading" | "on" | "error">("off");
+  useEffect(() => () => { sound.current?.close(); sound.current = null; enabled.current = false; }, []);
+  async function toggleSound() {
+    if (enabled.current) {
+      enabled.current = false;
+      sound.current?.silence();
+      setAudio("off");
+      return;
+    }
+    const service = sound.current ??= new FilmSound();
+    setAudio("loading");
+    try {
+      await service.enable();
+      if (sound.current === service) { enabled.current = true; setAudio("on"); }
+    } catch { if (sound.current === service) setAudio("error"); }
+  }
+  const staticFrame = !__SHOWCASE_HAS_FILM__ || !!calm || failed;
+  const final = staticFrame || (settled?.time ?? 0) >= FILM_END - 0.02;
+  const active = !final && settled && settled.index >= 0 ? BEATS[settled.index] : null;
+  const part = active && settled ? BEAT_RECORD[settled.index] : null;
 
   useEffect(() => {
-    const el = section.current;
-    if (!el) return;
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const v = film.current;
+    const root = section.current;
+    const pin = stage.current;
+    const video = film.current;
+    if (!root || !pin || !video || staticFrame) return;
+    let goal = 0, actual = 0, raf = 0, last = 0, lastInput = -Infinity;
+    let ready = video.readyState >= 2, warmed = false, waking = false, disposed = false;
+    let lastPresented = -1, lastPlayed = 0;
+    let lastFrame = -1, lastReport = "";
 
-    /* Wake the decoder at once, not when the first frame is asked for: a
-       phone does not fetch a video nobody has asked to play. A muted inline
-       video may be started without a touch, so start and stop it straight
-       away; where even that is refused (power saving), the first touch on
-       the page does it. */
-    let kicked = false;
-    const wake = () => {
-      if (!v || kicked) return;
-      v.muted = true;
-      v.defaultMuted = true;
-      v.setAttribute("muted", "");
-      const run = v.play();
-      if (!run) return;
-      run.then(() => { kicked = true; v.pause(); }).catch(() => {});
-    };
-    if (v) {
-      wake();
-      window.addEventListener("touchend", wake, { passive: true });
-      window.addEventListener("pointerup", wake, { passive: true });
+    function queue() {
+      if (!raf && !disposed) raf = requestAnimationFrame(tick);
     }
-
-    /* Styles are written only when they change. Most frames nothing has
-       moved, and a style written is a style the browser has to look at. */
-    const lastWrite = new Map<HTMLElement | SVGElement, Record<string, string>>();
-    const write = (target: HTMLElement | SVGElement, property: string, value: string) => {
-      let alt = lastWrite.get(target);
-      if (!alt) lastWrite.set(target, (alt = {}));
-      if (alt[property] === value) return;
-      alt[property] = value;
-      target.style.setProperty(property, value);
-    };
-
-    let raf = 0;
-    let running = true;
-    let erst = true;
-    let lastTime = 0;
-    let actual = 0;
-    let shownActive = -2;
-    let captionSince = 0;
-
-    const beat = (now: number) => {
-      if (!running) return;
-      raf = requestAnimationFrame(beat);
-      const dt = lastTime ? Math.min(64, now - lastTime) : 16.7;
-      lastTime = now;
-      const follow = calm ? 1 : 1 - Math.pow(1 - 0.12, dt / 16.7);
-
-      // Geometry first, once, before anything is written.
-      const r = el.getBoundingClientRect();
-      const high = window.innerHeight;
-      const range = Math.max(1, r.height - high);
-      const goal = clamp(-r.top / range);
-      if (erst) {
-        actual = goal;
-        erst = false;
+    function measure() {
+      goal = clamp(-root!.getBoundingClientRect().top / Math.max(1, root!.offsetHeight - pin!.clientHeight));
+      lastInput = performance.now();
+      if (lastReport) { lastReport = ""; setSettled(null); }
+      queue();
+    }
+    function wake() {
+      if (warmed || waking || !video || video.readyState >= 2) return;
+      waking = true;
+      video.muted = true;
+      video.play().then(() => { video.pause(); warmed = true; queue(); }).catch(() => {}).finally(() => { waking = false; });
+    }
+    function loaded() { ready = true; queue(); }
+    function tick(now: number) {
+      raf = 0;
+      const dt = last ? Math.min(50, now - last) : 16.7;
+      last = now;
+      actual += (goal - actual) * (1 - Math.pow(0.83, dt / 16.7));
+      const tracking = Math.abs(actual - goal) > 0.0004;
+      if (!tracking) actual = goal;
+      const time = secondsAt(actual);
+      const frame = Math.floor(time * FILM_FRAME_RATE);
+      const quiet = now - lastInput >= 125;
+      if (quiet || document.hidden) sound.current?.silence();
+      if (enabled.current && !quiet && !document.hidden && ready && !video!.seeking) {
+        const presented = video!.currentTime;
+        const delta = presented - lastPresented;
+        if (lastPresented >= 0 && Math.abs(delta) > 0.015) {
+          sound.current?.grain(presented, delta, Math.abs(delta) / Math.max(0.035, (now - lastPlayed) / 1000));
+          lastPlayed = now;
+        }
+        lastPresented = presented;
+      } else if (quiet) lastPresented = -1;
+      if (ready && !video!.seeking && frame !== lastFrame) {
+        lastFrame = frame;
+        video!.currentTime = Math.min((frame + 0.5) / FILM_FRAME_RATE, video!.duration - 0.5 / FILM_FRAME_RATE);
       }
-      actual += (goal - actual) * follow;
-      if (Math.abs(goal - actual) < 0.0003) actual = goal;
-      const p = actual;
-
-      // The film, when one is set: seek only a changed frame, mid-frame.
-      if (v && v.readyState >= 1 && !v.seeking) {
-        const time = Math.min(filmTime(p), FILM_SECONDS);
-        const imageTime = Math.min((Math.floor(time * FILM_FRAME_RATE) + 0.5) / FILM_FRAME_RATE, FILM_SECONDS);
-        if (Math.abs(v.currentTime - imageTime) > 0.04) v.currentTime = imageTime;
+      if (!tracking && quiet && ready && !video!.seeking) {
+        const shown = video!.currentTime;
+        const index = beatAt(shown);
+        const key = `${index}:${frame}`;
+        if (key !== lastReport) { lastReport = key; setSettled({ index, time: shown }); }
       }
-
-      // The stand-in rig: each part rises out of the dark on its window.
-      for (const part of PARTS) {
-        const g = parts.current[part.id];
-        if (!g) continue;
-        const e = gentle(clamp((p - part.window[0]) / (part.window[1] - part.window[0])));
-        write(g, "opacity", e.toFixed(3));
-        write(g, "transform", `translate(0px, ${((1 - e) * 46).toFixed(2)}px)`);
-      }
-      const lights = parts.current.__lights;
-      if (lights) write(lights, "opacity", gentle(clamp((p - (ASSEMBLED - 0.06)) / 0.06)).toFixed(3));
-
-      // The caption: the part arriving now, rising out of its mask.
-      let idx = -1;
-      for (let i = 0; i < PARTS.length; i += 1) if (p >= PARTS[i].window[0]) idx = i;
-      if (idx !== shownActive) {
-        shownActive = idx;
-        captionSince = now;
-        setActive(idx);
-      }
-      const cap = caption.current;
-      if (cap) {
-        const since = gentle(clamp((now - captionSince) / 700));
-        const gone = idx >= 0 && p > PARTS[idx].window[1] + 0.055 && shownActive < PARTS.length - 1;
-        const vis = idx < 0 || p < 0.012 || p > ASSEMBLED ? 0 : gone ? 0 : since;
-        write(cap, "opacity", vis.toFixed(3));
-        write(cap, "transform", `translate3d(0, ${((1 - since) * 22).toFixed(2)}px, 0)`);
-      }
-
-      // The invitation, only over the opening frame.
-      const hintEl = hint.current;
-      if (hintEl) write(hintEl, "opacity", (1 - gentle(clamp(p / 0.05))).toFixed(3));
-      // The completion note, only on the held final frame.
-      const doneEl = done.current;
-      if (doneEl) write(doneEl, "opacity", gentle(clamp((p - ASSEMBLED) / 0.04)).toFixed(3));
-
-      // Hotspots wake as their part locks in, glued to their part in the
-      // content frame by the same cover-fit maths the film renders with.
-      const stage = pin.current;
-      if (stage) {
-        const w = stage.clientWidth;
-        const hgt = stage.clientHeight;
-        const cover = Math.max(w / CONTENT_W, hgt / CONTENT_H);
-        const ox = (w - CONTENT_W * cover) / 2;
-        const oy = (hgt - CONTENT_H * cover) / 2;
-        PARTS.forEach((part, i) => {
-          const spot = spots.current[i];
-          if (!spot) return;
-          const e = gentle(clamp((p - part.window[1]) / 0.03));
-          write(spot, "left", `${((part.hotspot.x - CONTENT_X) * cover + ox).toFixed(1)}px`);
-          write(spot, "top", `${((part.hotspot.y - CONTENT_Y) * cover + oy).toFixed(1)}px`);
-          write(spot, "opacity", e.toFixed(3));
-          write(spot, "transform", `translate(-50%, -50%) scale(${(0.6 + 0.4 * e).toFixed(3)})`);
-          write(spot, "pointer-events", e > 0.5 ? "auto" : "none");
-          write(spot, "visibility", e < 0.02 ? "hidden" : "visible");
-        });
-      }
-    };
-
-    raf = requestAnimationFrame(beat);
+      if (tracking || !quiet) queue();
+      else last = 0;
+    }
+    const resize = new ResizeObserver(measure);
+    resize.observe(pin);
+    window.addEventListener("scroll", measure, {passive:true});
+    window.addEventListener("pointerup", wake, {passive:true});
+    video.addEventListener("loadeddata", loaded);
+    video.addEventListener("seeked", queue);
+    measure();
+    actual = goal;
+    wake();
     return () => {
-      running = false;
+      disposed = true;
       cancelAnimationFrame(raf);
-      window.removeEventListener("touchend", wake);
+      sound.current?.silence();
+      resize.disconnect();
+      window.removeEventListener("scroll", measure);
       window.removeEventListener("pointerup", wake);
+      video.removeEventListener("loadeddata", loaded);
+      video.removeEventListener("seeked", queue);
     };
-  }, []);
+  }, [staticFrame]);
 
+  if (!__SHOWCASE_HAS_FILM__) return (
+    <section className="stage-section stage-static" aria-label={lang === "ar" ? "معاينة الحفارة" : "Rig preview"}>
+      <div className="stage-pin stage-empty">
+        <div className="beat-copy"><strong>{t("filmUnavailable")}</strong></div>
+      </div>
+    </section>
+  );
+
+  const position = active && settled ? spot(...anchorAt(settled.index, settled.time)) : undefined;
+  const label = active ? active[lang] : "";
   return (
-    <section ref={section} className="stage-section" aria-label={lang === "ar" ? "بناء الحفارة" : "Rig assembly"}>
-      <div ref={pin} className="stage-pin">
-        {hasVideo && (
-          <video
-            ref={film}
-            className="stage-film"
-            src={ASSEMBLY_VIDEO_URL}
-            poster={ASSEMBLY_POSTER_URL || undefined}
-            muted
-            playsInline
-            preload="auto"
-            onLoadedData={() => setVideoReady(true)}
-          />
-        )}
-        <div className="stage-standin" style={{ opacity: hasVideo && videoReady ? 0 : 1 }}>
-          <RigSilhouette ref={svgRoot} register={register} />
-        </div>
-        <div className="stage-vignette" aria-hidden="true" />
-
-        {PARTS.map((part, i) => (
-          <button
-            key={part.id}
-            ref={(el) => {
-              spots.current[i] = el;
-            }}
-            type="button"
-            className="hotspot"
-            style={{ visibility: "hidden" }}
-            aria-label={lang === "ar" ? part.ar : part.en}
-            onClick={() => onSelect(part.id)}
-          >
-            <span className="hotspot-pulse" />
-            <span className="hotspot-dot" />
-          </button>
-        ))}
-
-        <div ref={hint} className="stage-hint">
-          <div className="stage-hint-title">{t("scrollHint")}</div>
-          <div className="muted">{t("scrollHintSub")}</div>
-          <div className="stage-cue" aria-hidden="true"><span /><span /></div>
-        </div>
-
-        <div ref={caption} className="stage-caption" style={{ opacity: 0 }}>
-          {active >= 0 && active < PARTS.length && (
-            <>
-              <div className="stage-caption-count">
-                {String(active + 1).padStart(2, "0")} / {PARTS.length}
-              </div>
-              <div className="stage-caption-name">{lang === "ar" ? PARTS[active].ar : PARTS[active].en}</div>
-            </>
+    <section ref={section} className={`stage-section${staticFrame ? " stage-static" : ""}`} aria-label={lang === "ar" ? "بناء الحفارة" : "Rig assembly"}>
+      <div ref={stage} className="stage-pin" style={{backgroundImage:`url(${AMBIENT_URL})`}}>
+        {!staticFrame && <button type="button" className="chip stage-sound" aria-pressed={audio === "on"} disabled={audio === "loading"} onClick={() => void toggleSound()}>{t(audio === "on" ? "soundOff" : audio === "loading" ? "soundLoading" : audio === "error" ? "soundRetry" : "soundOn")}</button>}
+        <div className="stage-frame">
+          {staticFrame ? <img className="stage-film" src={ASSEMBLED_STILL_URL} alt="" /> : (
+            <video ref={film} className="stage-film" src={ASSEMBLY_VIDEO_URL} poster={ASSEMBLY_POSTER_URL} muted playsInline preload="auto" onError={() => setFailed(true)} aria-hidden="true" />
           )}
+          <div className="stage-vignette" aria-hidden="true" />
+          {active && settled && (
+            <div className="beat-accent" key={`${settled.index}:${settled.time}`} style={position}>
+              <span className="beat-ring" aria-hidden="true" />
+              {MOTES.map((style, i) => <i key={i} style={style} aria-hidden="true" />)}
+            </div>
+          )}
+          {active && part && onSelect && <button type="button" className="hotspot" style={position} aria-label={label} onClick={() => onSelect(part)}><span className="hotspot-dot" /></button>}
+          {final && onSelect && FILM_MARKERS.map(({id,x,y}) => {
+            const item = PARTS.find(p => p.id === id)!;
+            return <button type="button" key={id} className="hotspot" style={spot(x,y)} aria-label={item[lang]} onClick={() => onSelect(id)}><span className="hotspot-dot" /></button>;
+          })}
         </div>
-
-        <div ref={done} className="stage-done" style={{ opacity: 0 }}>
-          <div className="stage-done-title">{t("assembled")}</div>
-          <div className="muted">{t("tapPart")}</div>
+        {!active && !final && settled?.index === -1 && <div className="stage-hint"><div className="stage-hint-title">{t("scrollHint")}</div><div className="stage-cue" aria-hidden="true"><span /><span /></div></div>}
+        <div className="stage-annotation" aria-live="polite">
+          {active && <div className="beat-copy" key={active.en}><small dir="ltr">{String((settled?.index ?? 0) + 1).padStart(2, "0")} / {BEATS.length}</small><strong>{label}</strong><span>{lang === "ar" ? "مشهد توضيحي" : "Illustrative assembly"}</span></div>}
+          {final && <div className="beat-copy"><strong>{t("assembled")}</strong>{onSelect && <span>{t("tapPart")}</span>}</div>}
         </div>
       </div>
     </section>

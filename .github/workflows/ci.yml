@@ -58,3 +58,8 @@ jobs:
           node-version: 24
       # The showcase app (showcase/): type check, production build, data guards
       - run: cd showcase && npm ci && npm run build && node --test tests/showcase-data.test.mjs
+      - name: Check that the public checkout and build contain no showcase film
+        run: |
+          test -z "$(git ls-files showcase/public/media)"
+          test ! -e showcase/dist/media
+          test -z "$(git ls-files '*.mp4' '*.m4a' '*.webm' '*.mp3')"

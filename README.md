@@ -56,9 +56,8 @@ python3 -m http.server 8000
 
 The high-end rig website (brand login, 12-rig picker, per-rig scroll-build
 page with clickable parts) lives in `showcase/` as its own Vite + React app
-with its own README. Skeleton state: demo login code, demo records behind a
-marked seam, and a procedural stand-in stage until the 8-second assembly
-film drops in. It does not touch this dashboard's code, deploy, or data.
+with its own README. The generated film scrubs on the landing and rig pages,
+with opt-in original sound. Login and records are still demo-only. It does not touch this dashboard's code, deploy, or data.
 
 ## Test
 
