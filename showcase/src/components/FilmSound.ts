@@ -7,6 +7,7 @@ export class FilmSound {
   private reverse: AudioBuffer | null = null;
   private bus: GainNode | null = null;
   private lastGrain = -Infinity;
+  private direction = 0;
   private load: Promise<void> | null = null;
 
   async enable() {
@@ -34,10 +35,11 @@ export class FilmSound {
     const buffer = direction >= 0 ? this.forward : this.reverse;
     if (!context || !bus || !buffer || context.state !== "running") return;
     const now = context.currentTime;
-    if (now - this.lastGrain < 0.034) return;
-    const rate = Math.max(0.65, Math.min(2.3, speed));
+    if (Math.sign(direction) === this.direction && now - this.lastGrain < 0.026) return;
+    this.direction = Math.sign(direction);
+    const rate = Math.max(0.55, Math.min(3.0, speed));
     const offset = Math.max(0, Math.min(buffer.duration - 0.002, direction >= 0 ? time : buffer.duration - time));
-    const length = Math.min(0.076, (buffer.duration - offset) / rate);
+    const length = Math.min(0.048, (buffer.duration - offset) / rate);
     if (length < 0.012) return;
     this.lastGrain = now;
     const node = context.createBufferSource();
@@ -45,7 +47,7 @@ export class FilmSound {
     node.buffer = buffer;
     node.playbackRate.value = rate;
     envelope.gain.setValueAtTime(0, now);
-    envelope.gain.linearRampToValueAtTime(0.65, now + length * 0.33);
+    envelope.gain.linearRampToValueAtTime(0.65, now + Math.min(0.009, length * 0.3));
     envelope.gain.linearRampToValueAtTime(0, now + length);
     bus.gain.setTargetAtTime(0.85, now, 0.006);
     node.connect(envelope).connect(bus);

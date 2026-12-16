@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useReducedMotion } from "framer-motion";
 import { anchorAt, beatAt, BEATS, clamp, FILM_END, FILM_HEIGHT, FILM_MARKERS, FILM_WIDTH, secondsAt } from "../data/film.ts";
-import { AMBIENT_URL, ASSEMBLED_STILL_URL, ASSEMBLY_POSTER_URL, ASSEMBLY_VIDEO_URL, FILM_FRAME_RATE } from "../data/media.ts";
+import { AMBIENT_URL, ASSEMBLED_STILL_URL, ASSEMBLY_POSTER_URL, FILM_FRAME_RATE, WIDE_POSTER_URL, WIDE_STILL_URL } from "../data/media.ts";
+import { FilmFrames, frameAt } from "./FilmFrames.ts";
 import { FilmSound } from "./FilmSound.ts";
 import { PARTS } from "../data/parts.ts";
 import { useLang, useT } from "../i18n.ts";
@@ -19,8 +20,17 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
   const { lang } = useLang();
   const section = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const film = useRef<HTMLVideoElement>(null);
+  const film = useRef<HTMLCanvasElement>(null);
   const calm = useReducedMotion();
+  const widescreen = "(min-width: 850px) and (min-aspect-ratio: 1/1)";
+  const [wide, setWide] = useState(() => __SHOWCASE_HAS_WIDE__ && matchMedia(widescreen).matches);
+  useEffect(() => {
+    if (!__SHOWCASE_HAS_WIDE__) return;
+    const m = matchMedia(widescreen);
+    const update = () => setWide(m.matches);
+    m.addEventListener("change", update);
+    return () => m.removeEventListener("change", update);
+  }, []);
   const [failed, setFailed] = useState(false);
   const [settled, setSettled] = useState<{ index: number; time: number } | null>(null);
   const sound = useRef<FilmSound | null>(null);
@@ -47,84 +57,83 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
   const part = active && settled ? BEAT_RECORD[settled.index] : null;
 
   useEffect(() => {
-    const root = section.current;
-    const pin = stage.current;
-    const video = film.current;
-    if (!root || !pin || !video || staticFrame) return;
-    let goal = 0, actual = 0, raf = 0, last = 0, lastInput = -Infinity;
-    let ready = video.readyState >= 2, warmed = false, waking = false, disposed = false;
-    let lastPresented = -1, lastPlayed = 0;
-    let lastFrame = -1, lastReport = "";
+    const root = section.current, pin = stage.current, canvas = film.current;
+    if (!root || !pin || !canvas || staticFrame) return;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) { setFailed(true); return; }
+    let top = 0, range = 1, height = 1;
+    let goal = 0, actual = 0, raf = 0, last = 0, settledTimer = 0;
+    let presented = -1, lastDraw = 0, lastInput = -Infinity;
+    let lastReport = "", visible = false, disposed = false;
+    let seam = -1;
+    const frames = new FilmFrames(wide, ctx, queue, () => setFailed(true));
 
-    function queue() {
-      if (!raf && !disposed) raf = requestAnimationFrame(tick);
-    }
-    function measure() {
-      goal = clamp(-root!.getBoundingClientRect().top / Math.max(1, root!.offsetHeight - pin!.clientHeight));
+    function queue() { if (!raf && !disposed) raf = requestAnimationFrame(tick); }
+    function input() {
+      goal = clamp((scrollY - top) / range);
       lastInput = performance.now();
       if (lastReport) { lastReport = ""; setSettled(null); }
+      window.clearTimeout(settledTimer);
+      settledTimer = window.setTimeout(queue, 92);
       queue();
     }
-    function wake() {
-      if (warmed || waking || !video || video.readyState >= 2) return;
-      waking = true;
-      video.muted = true;
-      video.play().then(() => { video.pause(); warmed = true; queue(); }).catch(() => {}).finally(() => { waking = false; });
+    function layout() {
+      top = root!.getBoundingClientRect().top + scrollY;
+      height = pin!.clientHeight;
+      range = Math.max(1, root!.offsetHeight - height);
+      input();
     }
-    function loaded() { ready = true; queue(); }
     function tick(now: number) {
       raf = 0;
       const dt = last ? Math.min(50, now - last) : 16.7;
       last = now;
-      actual += (goal - actual) * (1 - Math.pow(0.83, dt / 16.7));
-      const tracking = Math.abs(actual - goal) > 0.0004;
-      if (!tracking) actual = goal;
-      const time = secondsAt(actual);
-      const frame = Math.floor(time * FILM_FRAME_RATE);
-      const quiet = now - lastInput >= 125;
-      if (quiet || document.hidden) sound.current?.silence();
-      if (enabled.current && !quiet && !document.hidden && ready && !video!.seeking) {
-        const presented = video!.currentTime;
-        const delta = presented - lastPresented;
-        if (lastPresented >= 0 && Math.abs(delta) > 0.015) {
-          sound.current?.grain(presented, delta, Math.abs(delta) / Math.max(0.035, (now - lastPlayed) / 1000));
-          lastPlayed = now;
+      // One-frame response for a flick; only sub-frame damping during a drag.
+      const delta = goal - actual;
+      actual = Math.abs(delta) > 0.025 ? goal : actual + delta * (1 - Math.pow(0.26, dt / 16.7));
+      const elapsed = now - lastInput;
+      const quiet = elapsed >= 92;
+      if (quiet || Math.abs(actual - goal) < 0.0008) actual = goal;
+      const frame = frameAt(secondsAt(actual));
+      const shown = frames.draw(frame);
+      if (shown !== null) {
+        if (!visible) { canvas!.dataset.ready = "true"; visible = true; }
+        const direction = shown - presented;
+        canvas!.dispatchEvent(new CustomEvent("rigframe", { detail: { seconds: shown } }));
+        if (enabled.current && !quiet && !document.hidden && presented >= 0 && direction !== 0) {
+          const speed = Math.abs(direction) / Math.max(0.022, (now - lastDraw) / 1000);
+          sound.current?.grain(shown, direction, speed);
         }
-        lastPresented = presented;
-      } else if (quiet) lastPresented = -1;
-      if (ready && !video!.seeking && frame !== lastFrame) {
-        lastFrame = frame;
-        video!.currentTime = Math.min((frame + 0.5) / FILM_FRAME_RATE, video!.duration - 0.5 / FILM_FRAME_RATE);
+        lastDraw = now;
+        presented = shown;
       }
-      if (!tracking && quiet && ready && !video!.seeking) {
-        const shown = video!.currentTime;
-        const index = beatAt(shown);
+      if (quiet || document.hidden) sound.current?.silence();
+      // Like rig 1, tie the handoff to raw geometry so a fast flick never exposes an unfaded edge.
+      const seamAmount = Math.round(clamp((scrollY - top - range + height * 0.34) / (height * 0.48)) * 100);
+      if (seamAmount !== seam) { seam = seamAmount; pin!.style.setProperty("--handoff", String(seam / 100)); }
+      if (quiet && presented >= 0 && Math.abs(presented * FILM_FRAME_RATE - frame) < 0.01) {
+        const index = beatAt(presented);
         const key = `${index}:${frame}`;
-        if (key !== lastReport) { lastReport = key; setSettled({ index, time: shown }); }
+        if (key !== lastReport) { lastReport = key; setSettled({ index, time: presented }); }
       }
-      if (tracking || !quiet) queue();
+      if (!quiet && Math.abs(actual - goal) > 0.0008) queue();
       else last = 0;
     }
-    const resize = new ResizeObserver(measure);
-    resize.observe(pin);
-    window.addEventListener("scroll", measure, {passive:true});
-    window.addEventListener("pointerup", wake, {passive:true});
-    video.addEventListener("loadeddata", loaded);
-    video.addEventListener("seeked", queue);
-    measure();
-    actual = goal;
-    wake();
+    const resize = new ResizeObserver(layout);
+    resize.observe(root);
+    window.addEventListener("scroll", input, { passive: true });
+    const conceal = () => { if (document.hidden) sound.current?.silence(); };
+    document.addEventListener("visibilitychange",conceal);
+    layout(); actual = goal;
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      window.clearTimeout(settledTimer);
       sound.current?.silence();
-      resize.disconnect();
-      window.removeEventListener("scroll", measure);
-      window.removeEventListener("pointerup", wake);
-      video.removeEventListener("loadeddata", loaded);
-      video.removeEventListener("seeked", queue);
+      frames.close(); resize.disconnect();
+      window.removeEventListener("scroll", input);
+      document.removeEventListener("visibilitychange",conceal);
     };
-  }, [staticFrame]);
+  }, [staticFrame, wide]);
 
   if (!__SHOWCASE_HAS_FILM__) return (
     <section className="stage-section stage-static" aria-label={lang === "ar" ? "معاينة الحفارة" : "Rig preview"}>
@@ -138,11 +147,14 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
   const label = active ? active[lang] : "";
   return (
     <section ref={section} className={`stage-section${staticFrame ? " stage-static" : ""}`} aria-label={lang === "ar" ? "بناء الحفارة" : "Rig assembly"}>
-      <div ref={stage} className="stage-pin" style={{backgroundImage:`url(${AMBIENT_URL})`}}>
+      <div ref={stage} className={`stage-pin${wide ? " stage-wide" : ""}`} style={wide ? undefined : {backgroundImage:`url(${AMBIENT_URL})`}}>
         {!staticFrame && <button type="button" className="chip stage-sound" aria-pressed={audio === "on"} disabled={audio === "loading"} onClick={() => void toggleSound()}>{t(audio === "on" ? "soundOff" : audio === "loading" ? "soundLoading" : audio === "error" ? "soundRetry" : "soundOn")}</button>}
         <div className="stage-frame">
-          {staticFrame ? <img className="stage-film" src={ASSEMBLED_STILL_URL} alt="" /> : (
-            <video ref={film} className="stage-film" src={ASSEMBLY_VIDEO_URL} poster={ASSEMBLY_POSTER_URL} muted playsInline preload="auto" onError={() => setFailed(true)} aria-hidden="true" />
+          {staticFrame ? <img className="stage-film" src={wide ? WIDE_STILL_URL : ASSEMBLED_STILL_URL} alt="" /> : (
+            <>
+              <img className="stage-film stage-first" src={wide ? WIDE_POSTER_URL : ASSEMBLY_POSTER_URL} alt="" />
+              <canvas key={wide ? "wide" : "portrait"} ref={film} className="stage-film rig-render" width={wide ? 1200 : 360} height={640} aria-hidden="true" />
+            </>
           )}
           <div className="stage-vignette" aria-hidden="true" />
           {active && settled && (
@@ -158,6 +170,7 @@ export function ScrollStage({ onSelect }: { onSelect?: (partId: string) => void 
           })}
         </div>
         {!active && !final && settled?.index === -1 && <div className="stage-hint"><div className="stage-hint-title">{t("scrollHint")}</div><div className="stage-cue" aria-hidden="true"><span /><span /></div></div>}
+        <div className="stage-seam" aria-hidden="true" />
         <div className="stage-annotation" aria-live="polite">
           {active && <div className="beat-copy" key={active.en}><small dir="ltr">{String((settled?.index ?? 0) + 1).padStart(2, "0")} / {BEATS.length}</small><strong>{label}</strong><span>{lang === "ar" ? "مشهد توضيحي" : "Illustrative assembly"}</span></div>}
           {final && <div className="beat-copy"><strong>{t("assembled")}</strong>{onSelect && <span>{t("tapPart")}</span>}</div>}

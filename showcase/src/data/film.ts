@@ -2,15 +2,24 @@
 export const FILM_WIDTH = 720;
 export const FILM_HEIGHT = 1280;
 export const FILM_END = 7.65;
-export const FINAL_HOLD = 0.91;
+export const FINAL_HOLD = 0.985;
 export const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
-/** Smooth entry into the final hold. Most of the film tracks scroll directly. */
+/** Give the rapid base and first equipment drops more room, without inserting dead stops. */
+const KNOTS = [[0,0],[.19,1.15],[.37,2.27],[.57,3.97],[.76,5.58],[.91,6.88],[FINAL_HOLD,FILM_END],[1,FILM_END]] as const;
+const RATE = KNOTS.slice(1).map(([x,y], i) => (y - KNOTS[i][1]) / (x - KNOTS[i][0]));
+const SLOPE = KNOTS.map((_,i) => {
+  if (i === 0) return RATE[0];
+  if (i === KNOTS.length - 1 || RATE[i] === 0 || RATE[i-1] === 0) return 0;
+  return 2 / (1 / RATE[i-1] + 1 / RATE[i]);
+});
 export function secondsAt(progress: number) {
-  const p = clamp(progress / FINAL_HOLD);
-  if (p <= 0.8) return p * FILM_END;
-  const t = (p - 0.8) / 0.2;
-  return FILM_END * (0.8 + 0.2 * (t + t * t - t * t * t));
+  const p = clamp(progress);
+  let i = 0;
+  while (i < KNOTS.length - 2 && p > KNOTS[i+1][0]) i++;
+  const [x0,y0] = KNOTS[i], [x1,y1] = KNOTS[i+1];
+  const h = x1-x0, t = (p-x0)/h, t2 = t*t, t3 = t2*t;
+  return (2*t3-3*t2+1)*y0+(t3-2*t2+t)*h*SLOPE[i]+(-2*t3+3*t2)*y1+(t3-t2)*h*SLOPE[i+1];
 }
 
 /** Phase labels are illustrative, not equipment identification for an RD asset. */
