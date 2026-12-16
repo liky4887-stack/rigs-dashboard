@@ -37,6 +37,11 @@ export function Login({ onEnter }: { onEnter: () => void }) {
       </header>
       <ScrollStage />
       <section className="login" id="access" tabIndex={-1} aria-labelledby="access-title">
+      <div className="access-intro">
+        <div className="opening-kicker">{lang === "ar" ? "01 / الأسطول" : "01 / THE FLEET"}</div>
+        <h2>{lang === "ar" ? "اثنتا عشرة حفارة. وجهة واحدة." : "Twelve rigs. One place."}</h2>
+        <p>{lang === "ar" ? "ادخل لاختيار الحفارة والاطلاع على معداتها وسجلاتها." : "Sign in to choose a rig and open its equipment records."}</p>
+      </div>
       <motion.div
         className="login-card glass"
         initial={{ opacity: 0, y: 26 }}
@@ -45,7 +50,7 @@ export function Login({ onEnter }: { onEnter: () => void }) {
         transition={{ duration: 0.9, ease: SOFT }}
       >
         <div className="login-mark" aria-hidden="true"><img src={new URL("../assets/logo-mark-light.png", import.meta.url).href} alt="" /></div>
-        <h1 className="login-title" id="access-title">{t("loginSub")}</h1>
+        <h2 className="login-title" id="access-title">{t("loginSub")}</h2>
         <form onSubmit={submit} noValidate>
           <label className="login-label" htmlFor="pw">{t("password")}</label>
           <div className="login-pwrow">
